@@ -76,11 +76,11 @@ For xUnit shared API fixtures, explicitly implement `IClassFixture<ApiTestFixtur
 
 Run the consumer's smallest affected test selection. Do not claim a mocked call proves real network or broker behavior.
 
-- [API guide](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/api-testing.md)
-- [Generic guide](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/generic-testing.md)
-- [HTTP mocking](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/http-client-mocking.md)
-- [DI and configuration](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/dependency-injection-and-configuration.md)
-- [Frameworks and fixtures](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/test-setup-and-extensibility.md)
-- [v5/v6/v7 migration](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/migration-v6.md)
+- [API guide](https://github.com/Avanade/UnitTestEx/blob/main/docs/api-testing.md)
+- [Generic guide](https://github.com/Avanade/UnitTestEx/blob/main/docs/generic-testing.md)
+- [HTTP mocking](https://github.com/Avanade/UnitTestEx/blob/main/docs/http-client-mocking.md)
+- [DI and configuration](https://github.com/Avanade/UnitTestEx/blob/main/docs/dependency-injection-and-configuration.md)
+- [Frameworks and fixtures](https://github.com/Avanade/UnitTestEx/blob/main/docs/test-setup-and-extensibility.md)
+- [v5/v6/v7 migration](https://github.com/Avanade/UnitTestEx/blob/main/docs/migration-v6.md)
 
 Executable references: `tests/UnitTestEx.NUnit.Test/Other/GenericTest.cs`, `Other/DependencyInjectionTest.cs`, `PersonControllerTest.cs` and `MockHttpClientTest.cs` in the same release source.

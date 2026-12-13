@@ -1,7 +1,6 @@
 using Microsoft.DurableTask;
 using Microsoft.DurableTask.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using UnitTestEx.Azure.Functions;
 
 namespace UnitTestEx.Azure.Functions.Durable.TestHost;
@@ -21,7 +20,7 @@ public static class DurableTaskTestHostExtensions
     public static DurableTaskTestBuilder<TEntryPoint, TSelf> DurableTask<TEntryPoint, TSelf>(this FunctionTesterBase<TEntryPoint, TSelf> functionTester) where TEntryPoint : class where TSelf : FunctionTesterBase<TEntryPoint, TSelf>
     {
         ArgumentNullException.ThrowIfNull(functionTester);
-        return new DurableTaskTestBuilder<TEntryPoint, TSelf>(functionTester);
+        return new DurableTaskTestBuilder<TEntryPoint, TSelf>(functionTester, discoveredActivities: new DurableTaskDiscovery { AdditionalDiscovery = FunctionsDurableTaskDiscovery.Scan });
     }
 
     /// <summary>
@@ -39,10 +38,6 @@ public static class DurableTaskTestHostExtensions
         ArgumentNullException.ThrowIfNull(functionTester);
         ArgumentNullException.ThrowIfNull(configure);
 
-        return DurableTaskTestHost.StartAsync(configure, new DurableTaskTestHostOptions
-        {
-            LoggerFactory = functionTester.Services.GetRequiredService<ILoggerFactory>(),
-            ConfigureServices = configureServices,
-        });
+        return DurableTaskTesterExtensions.StartDurableTaskTestHostAsync(functionTester, configure, configureServices);
     }
 }

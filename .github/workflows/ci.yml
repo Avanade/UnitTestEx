@@ -232,7 +232,15 @@ jobs:
       with:
         dotnet-version: ${{ matrix.sdk }}
 
-    - name: Durable NUnit
+    - name: Host-neutral Durable NUnit
+      run: >-
+        dotnet test tests/UnitTestEx.DurableTask.Test/UnitTestEx.DurableTask.Test.csproj
+        --framework "$TARGET_FRAMEWORK" --configuration Debug
+        -p:TargetFrameworks="$TARGET_FRAMEWORKS" -p:GeneratePackageOnBuild=false
+        --logger "trx;LogFileName=results.trx"
+        --results-directory "$RUNNER_TEMP/test-results/durable-task" --verbosity normal
+
+    - name: Durable Functions NUnit
       run: >-
         dotnet test tests/UnitTestEx.Azure.Functions.Durable.Test/UnitTestEx.Azure.Functions.Durable.Test.csproj
         --framework "$TARGET_FRAMEWORK" --configuration Debug

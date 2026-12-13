@@ -1,39 +1,38 @@
 using Microsoft.DurableTask;
 using Microsoft.DurableTask.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Azure.Functions.Worker;
-using System.Reflection;
-using UnitTestEx.Azure.Functions;
+using UnitTestEx.Abstractions;
 
 namespace UnitTestEx.Azure.Functions.Durable.TestHost;
 
 /// <summary>
-/// Configures handlers for a no-input orchestration and starts its in-memory SDK-host test.
+/// Configures handlers for a typed orchestration and starts its in-memory SDK-host test.
 /// </summary>
-/// <typeparam name="TEntryPoint">A type from the isolated-worker application assembly.</typeparam>
-/// <typeparam name="TSelf">The concrete FunctionTester type.</typeparam>
+/// <typeparam name="TEntryPoint">The compatibility application marker type.</typeparam>
+/// <typeparam name="TSelf">The concrete application tester type.</typeparam>
+/// <typeparam name="TInput">The orchestration input type.</typeparam>
 /// <typeparam name="TOutput">The orchestration output type.</typeparam>
-public sealed class DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSelf, TOutput> where TEntryPoint : class where TSelf : FunctionTesterBase<TEntryPoint, TSelf>
+public sealed class DurableTaskOrchestrationTestBuilder<TEntryPoint, TSelf, TInput, TOutput> where TEntryPoint : class where TSelf : TesterBase<TSelf>
 {
-    private readonly FunctionTesterBase<TEntryPoint, TSelf> _functionTester;
+    private readonly TesterBase<TSelf> _tester;
     private readonly string _orchestrationName;
     private readonly Action<DurableTaskRegistry> _configureRegistry;
     private readonly Action<IServiceCollection>? _configureServices;
     private readonly IReadOnlyList<Action<DurableTaskRegistry, DurableTaskActivityVerifier>> _activityRegistrations;
     private readonly DurableTaskDiscovery? _discoveredActivities;
 
-    /// <summary>Initializes a no-input orchestration builder.</summary>
-    /// <param name="functionTester">The owning FunctionTester.</param>
+    /// <summary>Initializes a typed orchestration builder.</summary>
+    /// <param name="tester">The owning application tester.</param>
     /// <param name="orchestrationName">The orchestration name to start.</param>
     /// <param name="configureRegistry">The SDK registry configuration.</param>
     /// <param name="configureServices">The optional SDK host service configuration.</param>
     /// <param name="activityRegistrations">The activity registrations with their per-run invocation expectations.</param>
     /// <param name="discoveredActivities">The discovered handlers used only when no explicit handler has the same name.</param>
-    internal DurableTaskNoInputOrchestrationTestBuilder(FunctionTesterBase<TEntryPoint, TSelf> functionTester, string orchestrationName, Action<DurableTaskRegistry> configureRegistry,
+    internal DurableTaskOrchestrationTestBuilder(TesterBase<TSelf> tester, string orchestrationName, Action<DurableTaskRegistry> configureRegistry,
         Action<IServiceCollection>? configureServices, IReadOnlyList<Action<DurableTaskRegistry, DurableTaskActivityVerifier>>? activityRegistrations = null,
         DurableTaskDiscovery? discoveredActivities = null)
     {
-        _functionTester = functionTester;
+        _tester = tester;
         _orchestrationName = orchestrationName;
         _configureRegistry = configureRegistry;
         _configureServices = configureServices;
@@ -50,7 +49,7 @@ public sealed class DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSel
     /// <param name="activity">The handler, which may invoke a real activity method.</param>
     /// <param name="configure">Optional invocation verification configuration for this activity handler.</param>
     /// <returns>A new builder with the activity handler registered.</returns>
-    public DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSelf, TOutput> Activity<TActivityInput, TActivityOutput>(string name,
+    public DurableTaskOrchestrationTestBuilder<TEntryPoint, TSelf, TInput, TOutput> Activity<TActivityInput, TActivityOutput>(string name,
         Func<TaskActivityContext, TActivityInput, Task<TActivityOutput>> activity, Action<DurableTaskActivityOptions>? configure = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -79,7 +78,7 @@ public sealed class DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSel
     /// <param name="activity">The handler, which may invoke a real activity method.</param>
     /// <param name="configure">Optional invocation verification configuration for this activity handler.</param>
     /// <returns>A new builder with the activity handler registered.</returns>
-    public DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSelf, TOutput> Activity<TActivityInput, TActivityOutput>(string name,
+    public DurableTaskOrchestrationTestBuilder<TEntryPoint, TSelf, TInput, TOutput> Activity<TActivityInput, TActivityOutput>(string name,
         Func<TaskActivityContext, TActivityInput, TActivityOutput> activity, Action<DurableTaskActivityOptions>? configure = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -107,7 +106,7 @@ public sealed class DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSel
     /// <param name="name">The child orchestration name.</param>
     /// <param name="orchestrator">The child orchestration delegate.</param>
     /// <returns>A new builder with the child orchestration registered.</returns>
-    public DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSelf, TOutput> SubOrchestrator<TChildInput, TChildOutput>(string name, Func<TaskOrchestrationContext, TChildInput, Task<TChildOutput>> orchestrator)
+    public DurableTaskOrchestrationTestBuilder<TEntryPoint, TSelf, TInput, TOutput> SubOrchestrator<TChildInput, TChildOutput>(string name, Func<TaskOrchestrationContext, TChildInput, Task<TChildOutput>> orchestrator)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(orchestrator);
@@ -124,7 +123,7 @@ public sealed class DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSel
     /// <param name="name">The child orchestration name.</param>
     /// <param name="orchestrator">The typed child orchestration instance.</param>
     /// <returns>A new builder with the child orchestration registered.</returns>
-    public DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSelf, TOutput> SubOrchestrator<TChildInput, TChildOutput>(string name, TaskOrchestrator<TChildInput, TChildOutput> orchestrator)
+    public DurableTaskOrchestrationTestBuilder<TEntryPoint, TSelf, TInput, TOutput> SubOrchestrator<TChildInput, TChildOutput>(string name, TaskOrchestrator<TChildInput, TChildOutput> orchestrator)
     {
         ArgumentNullException.ThrowIfNull(orchestrator);
         return SubOrchestrator<TChildInput, TChildOutput>(name, orchestrator.RunAsync);
@@ -137,7 +136,7 @@ public sealed class DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSel
     /// <param name="name">The child orchestration name.</param>
     /// <param name="orchestrator">The child orchestration delegate.</param>
     /// <returns>A new builder with the child orchestration registered.</returns>
-    public DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSelf, TOutput> SubOrchestrator<TChildOutput>(string name, Func<TaskOrchestrationContext, Task<TChildOutput>> orchestrator)
+    public DurableTaskOrchestrationTestBuilder<TEntryPoint, TSelf, TInput, TOutput> SubOrchestrator<TChildOutput>(string name, Func<TaskOrchestrationContext, Task<TChildOutput>> orchestrator)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(orchestrator);
@@ -150,41 +149,39 @@ public sealed class DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSel
     /// </summary>
     /// <param name="configureServices">The host service configuration callback.</param>
     /// <returns>A new builder with the additional host service configuration.</returns>
-    public DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSelf, TOutput> ConfigureHostServices(Action<IServiceCollection> configureServices)
+    public DurableTaskOrchestrationTestBuilder<TEntryPoint, TSelf, TInput, TOutput> ConfigureHostServices(Action<IServiceCollection> configureServices)
     {
         ArgumentNullException.ThrowIfNull(configureServices);
-        return new DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSelf, TOutput>(
-            _functionTester,
-            _orchestrationName,
-            _configureRegistry,
-            Combine(_configureServices, configureServices),
-            _activityRegistrations,
-            _discoveredActivities);
+        return new DurableTaskOrchestrationTestBuilder<TEntryPoint, TSelf, TInput, TOutput>(
+            _tester, _orchestrationName, _configureRegistry, Combine(_configureServices, configureServices), _activityRegistrations, _discoveredActivities);
     }
 
     /// <summary>
-    /// Starts the orchestration without input.
+    /// Starts the orchestration with the specified input.
     /// </summary>
+    /// <param name="input">The orchestration input.</param>
     /// <returns>A disposable test run exposing the SDK host and bounded completion wait.</returns>
-    public async Task<DurableTaskTestRun<TOutput>> StartAsync()
+    public async Task<DurableTaskTestRun<TOutput>> StartAsync(TInput input)
     {
         var verifier = new DurableTaskActivityVerifier();
-        var discoveryRun = new DurableTaskDiscoveryRun(_functionTester.Services);
+        var discoveryRun = new DurableTaskDiscoveryRun(_tester.Services);
         Action<DurableTaskRegistry> configureRegistry = registry =>
         {
-            _configureRegistry(registry);
+            discoveryRun.RegisterExplicit(registry, _configureRegistry);
             foreach (Action<DurableTaskRegistry, DurableTaskActivityVerifier> registration in _activityRegistrations)
                 registration(registry, verifier);
+
             discoveryRun.Register(registry, _discoveredActivities);
         };
 
         DurableTaskTestHost? host = null;
         try
         {
-            host = await _functionTester.StartDurableTaskTestHostAsync(configureRegistry, _configureServices).ConfigureAwait(false);
+            host = await DurableTaskTesterExtensions.StartHostCoreAsync(_tester, configureRegistry, _configureServices).ConfigureAwait(false);
             discoveryRun.SetHost(host);
-            string instanceId = await host.Client.ScheduleNewOrchestrationInstanceAsync(_orchestrationName).ConfigureAwait(false);
-            return new DurableTaskTestRun<TOutput>(_functionTester, host, instanceId, verifier, discoveryRun);
+
+            string instanceId = await host.Client.ScheduleNewOrchestrationInstanceAsync(_orchestrationName, input).ConfigureAwait(false);
+            return new DurableTaskTestRun<TOutput>(_tester, host, instanceId, verifier, discoveryRun);
         }
         catch
         {
@@ -195,8 +192,8 @@ public sealed class DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSel
     }
 
     /// <summary>Returns a new builder with the specified registry registration appended.</summary>
-    private DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSelf, TOutput> Append(Action<DurableTaskRegistry> registration)
-        => new(_functionTester, _orchestrationName,
+    private DurableTaskOrchestrationTestBuilder<TEntryPoint, TSelf, TInput, TOutput> Append(Action<DurableTaskRegistry> registration)
+        => new(_tester, _orchestrationName,
             registry =>
             {
                 _configureRegistry(registry);
@@ -207,8 +204,8 @@ public sealed class DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSel
     /// <summary>Returns a builder with an additional activity registration.</summary>
     /// <param name="registration">The activity registration callback.</param>
     /// <returns>A new builder containing the additional activity registration.</returns>
-    private DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSelf, TOutput> AppendActivity(Action<DurableTaskRegistry, DurableTaskActivityVerifier> registration)
-        => new(_functionTester, _orchestrationName, _configureRegistry, _configureServices, _activityRegistrations.Append(registration).ToArray(), _discoveredActivities);
+    private DurableTaskOrchestrationTestBuilder<TEntryPoint, TSelf, TInput, TOutput> AppendActivity(Action<DurableTaskRegistry, DurableTaskActivityVerifier> registration)
+        => new(_tester, _orchestrationName, _configureRegistry, _configureServices, _activityRegistrations.Append(registration).ToArray(), _discoveredActivities);
 
     /// <summary>Returns a service callback that applies an additional configuration after existing configurations.</summary>
     private static Action<IServiceCollection> Combine(Action<IServiceCollection>? existing, Action<IServiceCollection> next)

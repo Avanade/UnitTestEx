@@ -3,6 +3,8 @@
   <Target Name="_AddPatchedWebUtilitiesToFunctionsExtensions" BeforeTargets="WriteExtensionProject" Condition="'$(MSBuildProjectName)' == 'UnitTestEx.DurableFunction'">
     <ItemGroup>
       <_AzureFunctionPackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="2.3.14" TargetFramework="%(_AzureFunctionsTargetFramework.Identity)" />
+      <_AzureFunctionPackageReference Include="Microsoft.AspNetCore.Mvc.Formatters.Json" Version="2.3.15" TargetFramework="%(_AzureFunctionsTargetFramework.Identity)" />
+      <_AzureFunctionPackageReference Include="Microsoft.AspNetCore.Mvc.Core" Version="2.3.15" TargetFramework="%(_AzureFunctionsTargetFramework.Identity)" />
     </ItemGroup>
   </Target>
 </Project>

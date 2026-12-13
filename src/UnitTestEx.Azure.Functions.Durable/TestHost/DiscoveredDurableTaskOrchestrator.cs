@@ -7,7 +7,7 @@ using System.Reflection;
 namespace UnitTestEx.Azure.Functions.Durable.TestHost;
 
 /// <summary>Adapts a discovered context-only Functions orchestration to the SDK host.</summary>
-internal sealed class DiscoveredDurableTaskOrchestrator : ITaskOrchestrator
+internal sealed class DiscoveredDurableTaskOrchestrator : ITaskOrchestrator, IDurableTaskOrchestratorDiscovery
 {
     private readonly Func<object?, TaskOrchestrationContext, Task<object?>> _invoke;
     private readonly Func<TaskOrchestrationContext, object?>? _instance;
@@ -49,6 +49,12 @@ internal sealed class DiscoveredDurableTaskOrchestrator : ITaskOrchestrator
     internal MethodInfo Method { get; }
 
     /// <inheritdoc/>
+    public MemberInfo Member => Method;
+
+    /// <inheritdoc/>
+    public Type? InstanceType => Method.IsStatic ? null : Method.DeclaringType;
+
+    /// <inheritdoc/>
     public Type InputType => typeof(object);
 
     /// <inheritdoc/>
@@ -59,7 +65,7 @@ internal sealed class DiscoveredDurableTaskOrchestrator : ITaskOrchestrator
         => parameter.GetCustomAttributesData().Any(attribute => attribute.AttributeType.FullName == "Microsoft.Azure.Functions.Worker.OrchestrationTriggerAttribute");
 
     /// <summary>Creates a registered adapter using its run-owned instance and worker converter.</summary>
-    internal DiscoveredDurableTaskOrchestrator Bind(Func<TaskOrchestrationContext, object?> instance, Func<DataConverter> converter) => new(this, instance, converter);
+    public ITaskOrchestrator Bind(Func<TaskOrchestrationContext, object?> instance, Func<DataConverter> converter, DurableTaskDiscoveryRun lifetime) => new DiscoveredDurableTaskOrchestrator(this, instance, converter);
 
     /// <inheritdoc/>
     public Task<object?> RunAsync(TaskOrchestrationContext context, object? input)

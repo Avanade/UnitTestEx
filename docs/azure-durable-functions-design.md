@@ -17,13 +17,13 @@ The fluent SDK-host facade is the primary orchestration-testing API. The method-
 
 ## Package and framework boundaries
 
-`UnitTestEx.Azure.Functions.Durable` is one optional preview package containing the SDK-host facade, activity mocks and virtual-time context. The host types use the `UnitTestEx.Azure.Functions.Durable.TestHost` namespace; the context uses `UnitTestEx.Azure.Functions.Durable`.
+`UnitTestEx.DurableTask` is the optional host-neutral preview package containing the SDK-host facade, activity mocks and virtual-time context. `UnitTestEx.Azure.Functions.Durable` is a thin Functions entry-point/attribute-discovery layer over it. The host types retain `UnitTestEx.Azure.Functions.Durable.TestHost`, and the context retains `UnitTestEx.Azure.Functions.Durable`, with type forwards preserving existing references. See the [host-neutral guide](./durable-task.md) for Generic/API fixtures, class discovery, scoped DI and registry callbacks.
 
-The package references the existing `UnitTestEx.Azure.Functions` package in one direction. Ordinary Functions testing does not acquire Durable dependencies. Both Durable testing modes share the optional package's dependency graph.
+The Functions facade references `UnitTestEx.Azure.Functions` and `UnitTestEx.DurableTask` in one direction. Ordinary Functions testing does not acquire Durable dependencies; the host-neutral package has no Functions dependency. Both Durable testing modes share the host-neutral dependency graph.
 
-The project pins Microsoft's `Microsoft.DurableTask.InProcessTestHost` **0.2.3-preview.1** and `Microsoft.DurableTask.Abstractions` **1.28.0**. The integration remains preview because the upstream host is preview; breaking changes may occur between releases.
+The host-neutral project pins Microsoft's preview `Microsoft.DurableTask.InProcessTestHost` **exactly**, with Abstractions, Worker and Client pinned exactly to one aligned version (see the project file). The integration remains preview because the upstream host is preview; breaking changes may occur between releases.
 
-Package versioning sets `PackageVersion` to `$(Version)-preview` after importing `Common.targets`. Numeric assembly versions and UnitTestEx dependency references retain the regular shared version. All packages release as a coordinated set: base `7.0.0` produces Durable `7.0.0-preview`, and base `7.0.1` produces `7.0.1-preview`.
+Both Durable projects set `PackageVersion` to `$(Version)-preview` after importing `Common.targets`. Numeric assembly versions and regular dependency references retain the shared version, so a base version `X.Y.Z` produces Durable packages at `X.Y.Z-preview` and regular packages at `X.Y.Z`.
 
 Libraries target .NET 8/9/10/11. Core suites target all four frameworks; Aspire and dedicated Durable suites target .NET 10/11. Fixed AppHosts/resources and the real Durable Functions integration project target .NET 10.
 
@@ -47,9 +47,9 @@ Application scopes and contexts remain caller-owned. `.ConfigureHostServices(...
 - Bookended completion/timeout diagnostics and asynchronous disposal.
 - SDK-client access through `run.Host.Client`.
 
-Typed SDK `TaskOrchestrator<TInput,TOutput>` instances register through `.Orchestrator(name, instance)` and `.SubOrchestrator(name, instance)`. These overloads route `RunAsync` through the same decorated SDK context as function delegates, preserving managed diagnostics, typed scheduling and failure assertions. They do not discover classes or construct them automatically.
+Typed SDK `TaskOrchestrator<TInput,TOutput>` instances register through `.Orchestrator(name, instance)` and `.SubOrchestrator(name, instance)`. These overloads route `RunAsync` through the same decorated SDK context as delegates, preserving diagnostics, typed scheduling and failures. Alternatively, opt into SDK class discovery or reuse an application's registry callback to construct tasks using tester DI.
 
-The caller constructs typed instances, optionally using `ActivatorUtilities` and an application scope, and owns their dependencies until the run is disposed. The instance is reused during replay and continuation; durable state belongs in input/history rather than mutable instance fields. The low-level registry callback remains available for SDK factory/type registration and SDK-host DI.
+The caller constructs explicitly supplied typed instances, optionally using `ActivatorUtilities` and an application scope, and owns their dependencies until the run is disposed. Discovered/SDK-factory tasks instead use tester-owned application scopes: one async scope per activity invocation, and one orchestration scope per instance retained across replay/continuation. Durable state belongs in input/history rather than mutable fields. SDK-host-only configuration remains separate from application task DI.
 
 `WaitForCompletionAsync` returns an assertor for terminal metadata; completion of the wait does not mean orchestration success. SDK failure details remain metadata rather than rethrown original activity exceptions. Expectations use `DurableTaskOrchestrationException` to represent a non-completed orchestration, retaining its metadata and nested causes.
 

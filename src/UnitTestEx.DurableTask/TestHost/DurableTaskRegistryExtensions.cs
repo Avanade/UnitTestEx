@@ -24,7 +24,7 @@ public static class DurableTaskRegistryExtensions
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(orchestrator);
 
-        registry.AddOrchestratorFunc<TOutput>(name, context => orchestrator(new WallClockTimerDiagnosticContext(context)));
+        registry.AddOrchestratorFunc<TOutput>(name, context => orchestrator(context is WallClockTimerDiagnosticContext ? context : new WallClockTimerDiagnosticContext(context)));
     }
 
     /// <summary>
@@ -41,7 +41,7 @@ public static class DurableTaskRegistryExtensions
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(orchestrator);
 
-        registry.AddOrchestratorFunc<TInput, TOutput>(name, (context, input) => orchestrator(new WallClockTimerDiagnosticContext(context), input));
+        registry.AddOrchestratorFunc<TInput, TOutput>(name, (context, input) => orchestrator(context is WallClockTimerDiagnosticContext ? context : new WallClockTimerDiagnosticContext(context), input));
     }
 
     /// <summary>
@@ -92,8 +92,10 @@ public static class DurableTaskRegistryExtensions
             object? input = _inner.GetInput<object>();
             if (input is null)
                 return default!;
+
             if (input is T value)
                 return value;
+
             string? serialized = input is JsonElement json ? json.GetRawText() : inputConverter.Serialize(input);
             return (T)inputConverter.Deserialize(serialized, typeof(T))!;
         }
@@ -182,7 +184,7 @@ public static class DurableTaskRegistryExtensions
         private void ReportUnsupportedEventPreservation(bool preserveEvents)
         {
             if (preserveEvents && !IsReplaying)
-                _logger.LogWarning("ContinueAsNew for orchestration {OrchestrationName} ({InstanceId}) requests buffered-event preservation, but buffered-event preservation is unsupported by the pinned in-memory host; use a Functions backend for this behavior.", Name, InstanceId);
+                _logger.LogWarning("ContinueAsNew for orchestration {OrchestrationName} ({InstanceId}) requests buffered-event preservation, but buffered-event preservation is unsupported by the pinned in-memory host; use a real worker backend for this behavior.", Name, InstanceId);
         }
 
         /// <summary>Writes a warning for future timers outside replay.</summary>

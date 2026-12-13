@@ -7,7 +7,8 @@ UnitTestEx is a multi-targeted .NET testing library. Preserve public API compati
 - `src/UnitTestEx`: API/Generic Host testers, framework integration, DI, mocking, assertions and logging.
 - `src/UnitTestEx.Azure.Functions`: Azure Functions v4 isolated-worker invocation using the application's ordinary entry point.
 - `src/UnitTestEx.Aspire`: real multi-process Aspire testing, readiness, resource logs and WireMock.
-- `src/UnitTestEx.Azure.Functions.Durable`: optional preview SDK-host orchestration testing and a separate method-level virtual-time context.
+- `src/UnitTestEx.DurableTask`: host-neutral preview SDK-host testing, task-class discovery, scoped DI and a separate method-level virtual-time context.
+- `src/UnitTestEx.Azure.Functions.Durable`: thin preview Functions entry-point and attribute-discovery adapter over the host-neutral package.
 - `tests`: framework suites, newer-major smoke tests, application/AppHost samples, Durable SDK-host tests and real-worker integration.
 - `docs`: authoritative consumer guides. Start at the root README for the capability/proof-boundary matrix.
 - `Common.targets`: shared versions, signing, targets-related defaults and package assets. Durable sets its preview `PackageVersion` after this import.
@@ -49,6 +50,8 @@ Aspire tests launch real processes; some suites require containers. Real Durable
 
 Keep directly related guides and `CHANGELOG.md` current. Describe the final supported behavior, not the implementation journey.
 
-Each published project owns a package `README.md` and one `skills/<name>/SKILL.md`. See [AI support](docs/ai-support.md). These are consumer assets, not contributor instructions. Keep standard skill frontmatter (`name` matching the directory and an activation-oriented `description`), concise task recipes and release-tagged links aligned with the shipped API and tests.
+Each published project owns a package `README.md` and one `skills/<name>/SKILL.md`. See [AI support](docs/ai-support.md). These are consumer assets, not contributor instructions. Keep standard skill frontmatter (`name` matching the directory and an activation-oriented `description`), concise task recipes aligned with the shipped API and tests, and absolute `https://github.com/Avanade/UnitTestEx/blob/main/...` links (relative links break once packed).
 
-`Common.targets` packs the README and skills as inert files. Never add automatic consumer-repository instruction injection through NuGet targets. After packaging changes, pack the four libraries and inspect the actual `.nupkg` files for the expected README, nuspec readme metadata, versions, framework assets and skill paths.
+Outside `CHANGELOG.md` and historical migration notes, do not hard-code UnitTestEx package versions or pinned SDK versions in docs, READMEs or skills; they go stale. Project files are authoritative. Repository docs use relative links.
+
+`Common.targets` packs the README and skills as inert files. Never add automatic consumer-repository instruction injection through NuGet targets. After packaging changes, pack all five libraries and inspect the actual `.nupkg` files for the expected README, nuspec readme metadata, versions, framework assets and skill paths.

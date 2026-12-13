@@ -62,8 +62,8 @@ Use `Replace*`/`Mock*`, `ConfigureServices`, `UseAdditionalConfiguration` and `R
 
 Run the consumer's targeted tests after edits. Do not change their application startup solely to fit an example.
 
-- [Functions guide and boundaries](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/azure-functions.md)
-- [Durable guide](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/azure-durable-functions.md)
-- [Compiled Functions examples](https://github.com/Avanade/UnitTestEx/tree/v7.0.0/tests/UnitTestEx.NUnit.Test)
+- [Functions guide and boundaries](https://github.com/Avanade/UnitTestEx/blob/main/docs/azure-functions.md)
+- [Durable guide](https://github.com/Avanade/UnitTestEx/blob/main/docs/azure-durable-functions.md)
+- [Compiled Functions examples](https://github.com/Avanade/UnitTestEx/tree/main/tests/UnitTestEx.NUnit.Test)
 
 Executable references: `ProductFunctionTest.cs`, `IsolatedFunctionTest.cs` and `DurableActivityTest.cs` in that test project.

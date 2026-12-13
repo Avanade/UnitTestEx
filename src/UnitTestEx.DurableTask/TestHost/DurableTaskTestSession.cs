@@ -4,7 +4,7 @@ using UnitTestEx.Abstractions;
 
 namespace UnitTestEx.Azure.Functions.Durable.TestHost;
 
-/// <summary>Owns an SDK test host for orchestrations scheduled by application starter functions.</summary>
+/// <summary>Owns an SDK test host for orchestrations scheduled by application starters.</summary>
 public sealed class DurableTaskTestSession : IAsyncDisposable
 {
     private readonly TesterBase _owner;
@@ -12,7 +12,7 @@ public sealed class DurableTaskTestSession : IAsyncDisposable
     private DurableTaskTestHost? _host;
 
     /// <summary>Initializes a session that owns its host and discovery lifetime.</summary>
-    /// <param name="owner">The FunctionTester providing assertions and diagnostics.</param>
+    /// <param name="owner">The application tester providing assertions and diagnostics.</param>
     /// <param name="host">The SDK host owned by the session.</param>
     /// <param name="discoveryRun">The discovered orchestration lifetime owned by the session.</param>
     internal DurableTaskTestSession(TesterBase owner, DurableTaskTestHost host, DurableTaskDiscoveryRun discoveryRun)
@@ -40,6 +40,34 @@ public sealed class DurableTaskTestSession : IAsyncDisposable
         _ = Host;
         return new DurableTaskTestRun<TOutput>(_owner, this, instanceId);
     }
+
+    /// <summary>Raises an external event on an instance owned by this session.</summary>
+    /// <param name="instanceId">The target instance identifier.</param>
+    /// <param name="name">The event name.</param>
+    /// <param name="payload">The event payload.</param>
+    /// <returns>The SDK client event operation.</returns>
+    public Task RaiseEventAsync(string instanceId, string name, object? payload = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(instanceId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return Client.RaiseEventAsync(instanceId, name, payload);
+    }
+
+    /// <summary>Waits for a session instance's custom status using bounded metadata polling.</summary>
+    /// <param name="instanceId">The target instance identifier.</param>
+    /// <param name="predicate">The desired metadata/custom-status predicate.</param>
+    /// <param name="timeout">The maximum wait, defaulting to five seconds.</param>
+    /// <returns>The matching metadata snapshot.</returns>
+    public Task<OrchestrationMetadata> WaitForCustomStatusAsync(string instanceId, Func<OrchestrationMetadata, bool> predicate, TimeSpan? timeout = null)
+        => Observe<object>(instanceId).WaitForCustomStatusAsync(predicate, timeout);
+
+    /// <summary>Waits for a session instance's runtime state.</summary>
+    /// <param name="instanceId">The target instance identifier.</param>
+    /// <param name="state">The desired runtime state.</param>
+    /// <param name="timeout">The maximum wait, defaulting to five seconds.</param>
+    /// <returns>The matching metadata snapshot.</returns>
+    public Task<OrchestrationMetadata> WaitForStateAsync(string instanceId, OrchestrationRuntimeStatus state, TimeSpan? timeout = null)
+        => Observe<object>(instanceId).WaitForStateAsync(state, timeout);
 
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()

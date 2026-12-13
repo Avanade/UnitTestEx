@@ -1,0 +1,249 @@
+using Microsoft.DurableTask;
+using Microsoft.DurableTask.Testing;
+using Microsoft.DurableTask.Worker;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using System.Runtime.ExceptionServices;
+using System.Reflection;
+
+namespace UnitTestEx.Azure.Functions.Durable.TestHost;
+
+/// <summary>Holds validated discovery results shared by immutable builder copies.</summary>
+internal sealed class DurableTaskDiscovery
+{
+    /// <summary>Gets or sets optional host-specific method discovery.</summary>
+    internal Action<Assembly, DurableTaskDiscovery>? AdditionalDiscovery { get; init; }
+
+    /// <summary>Gets discovered activities.</summary>
+    internal Dictionary<string, IDurableTaskActivityDiscovery> Activities { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets discovered orchestration methods.</summary>
+    internal Dictionary<string, IDurableTaskOrchestratorDiscovery> Orchestrators { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Scans only the selected assembly for Durable Task classes and optional host-specific methods.</summary>
+    internal void Scan(Assembly assembly)
+    {
+        foreach (Type type in assembly.GetTypes())
+        {
+            if (type.IsInterface)
+                continue;
+
+            bool activity = typeof(ITaskActivity).IsAssignableFrom(type);
+            bool orchestration = typeof(ITaskOrchestrator).IsAssignableFrom(type);
+            if (!activity && !orchestration)
+                continue;
+
+            if (type.IsAbstract || type.ContainsGenericParameters)
+                throw new NotSupportedException($"Discovered Durable Task type '{type.FullName}' must be concrete and closed; abstract and open generic types cannot be registered.");
+
+            if (activity && orchestration)
+                throw new NotSupportedException($"Discovered Durable Task type '{type.FullName}' cannot be both an activity and an orchestrator.");
+
+            string name = type.GetCustomAttribute<DurableTaskAttribute>()?.Name ?? type.Name;
+            ArgumentException.ThrowIfNullOrWhiteSpace(name);
+            if (activity)
+                AddActivity(name, new ClassDurableTaskActivity(type));
+            else
+                AddOrchestrator(name, new ClassDurableTaskOrchestrator(type));
+        }
+        AdditionalDiscovery?.Invoke(assembly, this);
+    }
+
+    /// <summary>Adds a discovered activity and rejects conflicting names.</summary>
+    internal void AddActivity(string name, IDurableTaskActivityDiscovery activity)
+    {
+        if (Activities.TryGetValue(name, out var existing))
+        {
+            if (existing.Member == activity.Member)
+                return;
+
+            throw new InvalidOperationException($"Discovered activity name '{name}' is used by both '{DescribeMember(existing.Member)}' and '{DescribeMember(activity.Member)}'.");
+        }
+        Activities.Add(name, activity);
+    }
+
+    /// <summary>Adds a discovered orchestration and rejects conflicting names.</summary>
+    internal void AddOrchestrator(string name, IDurableTaskOrchestratorDiscovery orchestrator)
+    {
+        if (Orchestrators.TryGetValue(name, out var existing))
+        {
+            if (existing.Member == orchestrator.Member)
+                return;
+
+            throw new InvalidOperationException($"Discovered orchestration name '{name}' is used by both '{DescribeMember(existing.Member)}' and '{DescribeMember(orchestrator.Member)}'.");
+        }
+        Orchestrators.Add(name, orchestrator);
+    }
+
+    /// <summary>Creates a copy for a further assembly scan.</summary>
+    internal DurableTaskDiscovery Copy()
+    {
+        var result = new DurableTaskDiscovery { AdditionalDiscovery = AdditionalDiscovery };
+        foreach (var item in Activities)
+            result.Activities.Add(item.Key, item.Value);
+
+        foreach (var item in Orchestrators)
+            result.Orchestrators.Add(item.Key, item.Value);
+
+        return result;
+    }
+
+    /// <summary>Formats a task class or Functions method identity for clear duplicate-name diagnostics.</summary>
+    private static string DescribeMember(MemberInfo member) => member is Type type ? type.FullName ?? type.Name : $"{member.DeclaringType?.FullName}.{member.Name}";
+}
+
+/// <summary>Owns discovered orchestration instances and their application scope until the SDK host is stopped.</summary>
+internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServices) : IAsyncDisposable
+{
+    private readonly Dictionary<(Type Type, string InstanceId), (object? Instance, AsyncServiceScope Scope, bool Owned)> _instances = [];
+    private readonly object _sync = new();
+    private DataConverter? _converter;
+    private readonly HashSet<ScopedDurableTaskInstance> _factoryInstances = [];
+
+    /// <summary>Creates and tracks an SDK-factory task in an application scope.</summary>
+    internal ScopedDurableTaskInstance CreateInstance(Func<IServiceProvider, object> factory, bool ownsInstance = true)
+    {
+        lock (_sync)
+        {
+            var instance = new ScopedDurableTaskInstance(applicationServices);
+            _factoryInstances.Add(instance);
+            instance.Initialize(factory, ownsInstance);
+            return instance;
+        }
+    }
+
+    /// <summary>Releases an activity instance immediately after its invocation.</summary>
+    internal async ValueTask ReleaseInstanceAsync(ScopedDurableTaskInstance instance)
+    {
+        try { await instance.DisposeAsync().ConfigureAwait(false); }
+        finally { lock (_sync) _factoryInstances.Remove(instance); }
+    }
+
+    /// <summary>Reuses an application's SDK registry callback while binding all factories to tester scopes.</summary>
+    internal void RegisterExplicit(DurableTaskRegistry registry, Action<DurableTaskRegistry> configure)
+    {
+        var configured = new DurableTaskRegistry();
+        configure(configured);
+        foreach (var item in configured.GetActivities())
+        {
+            bool owned = GetSdkRegistrationTarget(item.Value)?.GetType().GetField("activity", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is null;
+            registry.AddActivity(item.Key, _ => new RegistryDurableTaskActivity(item.Value, this, owned));
+        }
+
+        foreach (var item in configured.GetOrchestrators())
+        {
+            Type? type = GetSdkOrchestratorType(item.Value);
+            Func<IServiceProvider, ITaskOrchestrator> factory = type is null ? item.Value : provider => (ITaskOrchestrator)ActivatorUtilities.GetServiceOrCreateInstance(provider, type);
+            bool owned = GetSdkRegistrationTarget(item.Value)?.GetType().GetField("orchestrator", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is null;
+            var orchestrator = new RegistryDurableTaskOrchestrator(factory, this, owned);
+            registry.AddOrchestrator(item.Key, () => orchestrator.Create());
+        }
+
+        foreach (var item in configured.GetEntities())
+            registry.AddEntity(item.Key, item.Value);
+    }
+
+    /// <summary>Reads the pinned SDK's default type registration without invoking its parameterless-only factory.</summary>
+    /// <remarks>The SDK exposes factories, not registered types. Inspect only its own known factory/type captures; user factories remain untouched.</remarks>
+    private static Type? GetSdkOrchestratorType(Func<IServiceProvider, ITaskOrchestrator> factory)
+    {
+        object? target = GetSdkRegistrationTarget(factory);
+        return target?.GetType().GetField("type", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(target) is Type type
+            && typeof(ITaskOrchestrator).IsAssignableFrom(type) ? type : null;
+    }
+
+    /// <summary>Unwraps only the pinned SDK's registry captures, never inspecting custom user-factory targets.</summary>
+    private static object? GetSdkRegistrationTarget(Delegate factory)
+    {
+        object? target = factory.Target;
+        while (target?.GetType().DeclaringType == typeof(DurableTaskRegistry))
+        {
+            if (target.GetType().GetField("factory", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(target) is not Delegate inner)
+                return target;
+
+            target = inner.Target;
+        }
+        return null;
+    }
+
+    /// <summary>Captures the actual configured worker converter before scheduling any orchestration.</summary>
+    internal void SetHost(DurableTaskTestHost host) => _converter = host.Services.GetRequiredService<IOptions<DurableTaskWorkerOptions>>().Value.DataConverter;
+
+    /// <summary>Registers discoveries except those already supplied explicitly.</summary>
+    internal void Register(DurableTaskRegistry registry, DurableTaskDiscovery? discovery)
+    {
+        if (discovery is null)
+            return;
+
+        var explicitActivities = registry.GetActivities().Select(item => item.Key.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var item in discovery.Activities)
+        {
+            if (!explicitActivities.Contains(item.Key))
+                registry.AddActivity(item.Key, _ => item.Value.Bind(applicationServices, this));
+        }
+
+        var explicitNames = registry.GetOrchestrators().Select(item => item.Key.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var item in discovery.Orchestrators)
+        {
+            if (explicitNames.Contains(item.Key))
+                continue;
+
+            var adapter = item.Value.Bind(context => GetInstance(item.Value, context.InstanceId), () => _converter ?? throw new InvalidOperationException("The Durable Task host converter is not initialized."), this);
+            registry.AddOrchestrator(item.Key, adapter);
+        }
+    }
+
+    /// <summary>Resolves each discovered instance lazily and keeps it alive for all replays until run disposal.</summary>
+    private object? GetInstance(IDurableTaskOrchestratorDiscovery orchestration, string instanceId)
+    {
+        if (orchestration.InstanceType is null)
+            return null;
+        lock (_sync)
+        {
+            Type type = orchestration.InstanceType;
+            var key = (type, instanceId);
+            if (_instances.TryGetValue(key, out var existing))
+                return existing.Instance ?? throw new InvalidOperationException($"Could not create discovered orchestration '{type.FullName}' for '{instanceId}'.");
+
+            var scope = applicationServices.CreateAsyncScope();
+            _instances.Add(key, (null, scope, false));
+
+            object? instance = scope.ServiceProvider.GetService(type);
+            bool owned = instance is null;
+            instance ??= ActivatorUtilities.CreateInstance(scope.ServiceProvider, type);
+            _instances[key] = (instance, scope, owned);
+            return instance;
+        }
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask DisposeAsync()
+    {
+        List<Exception>? errors = null;
+        foreach (var instance in _factoryInstances.Reverse())
+        {
+            try { await instance.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception error) { (errors ??= []).Add(error); }
+        }
+        foreach (var item in _instances.Values.Reverse())
+        {
+            try
+            {
+                if (item.Owned && item.Instance is IAsyncDisposable asyncDisposable)
+                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                else if (item.Owned && item.Instance is IDisposable disposable)
+                    disposable.Dispose();
+            }
+            catch (Exception error) { (errors ??= []).Add(error); }
+
+            try { await item.Scope.DisposeAsync().ConfigureAwait(false); }
+            catch (Exception error) { (errors ??= []).Add(error); }
+        }
+
+        if (errors?.Count == 1)
+            ExceptionDispatchInfo.Capture(errors[0]).Throw();
+
+        if (errors?.Count > 1)
+            throw new AggregateException("Disposing discovered orchestration instances or scopes failed.", errors);
+    }
+}

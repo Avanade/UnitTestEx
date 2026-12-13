@@ -6,9 +6,11 @@ license: MIT
 
 # Durable Functions testing (v7 preview)
 
-Use `UnitTestEx.Azure.Functions.Durable` **7.0.0-preview** with coordinated regular **7.0.0** UnitTestEx dependencies. It depends on the Functions package and core; use their skills for startup, output and ordinary DI conventions.
+Use the `UnitTestEx.Azure.Functions.Durable` preview with matching regular UnitTestEx versions (the preview adds a `-preview` suffix). This is a thin Functions entry-point/attribute-discovery facade over the `UnitTestEx.DurableTask` preview. Call `FunctionTester.DurableTask()` on the existing tester to create the builder; it does not create a fixture or own the application host. For Generic/API/DTS-worker applications, use only the host-neutral package and its [guide](https://github.com/Avanade/UnitTestEx/blob/main/docs/durable-task.md).
 
-This is an evolving implementation targeting key scenarios, not exhaustive Durable Functions coverage. It pins Microsoft's preview `Microsoft.DurableTask.InProcessTestHost` **0.2.3-preview.1**; APIs may break between preview releases. Check the support matrix for the installed version.
+Discovery combines concrete closed SDK `ITaskOrchestrator` / `ITaskActivity` classes with Functions attribute methods. Classes use `[DurableTask]` names or type names; abstract/open generic task classes and duplicate names fail early. Registry callbacks, scoped task resolution, event/state waits and diagnostics are shared. SDK-host types retain their existing namespaces and are type-forwarded; no import migration is needed.
+
+This is an evolving implementation targeting key scenarios, not exhaustive Durable Functions coverage. It pins Microsoft's preview `Microsoft.DurableTask.InProcessTestHost` exactly; APIs may break between preview releases. Check the support matrix for the installed version.
 
 ## Select the execution model before writing a test
 
@@ -70,7 +72,7 @@ Apply fluent expectations before completion. Assert orchestration status/output 
 
 Run the consumer's focused test. Feature gaps should be reported with the scenario, not hidden behind test-only application rewrites or an emulated engine.
 
-- [Guide, showcase and support matrix](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/azure-durable-functions.md)
-- [Compiled batch/activity-mock showcase](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/tests/UnitTestEx.Azure.Functions.Durable.Test/DurableTaskShowcaseTest.cs)
-- [Compiled SDK-host examples](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/tests/UnitTestEx.Azure.Functions.Durable.Test/FluentDurableTaskTest.cs)
+- [Guide, showcase and support matrix](https://github.com/Avanade/UnitTestEx/blob/main/docs/azure-durable-functions.md)
+- [Compiled batch/activity-mock showcase](https://github.com/Avanade/UnitTestEx/blob/main/tests/UnitTestEx.Azure.Functions.Durable.Test/DurableTaskShowcaseTest.cs)
+- [Compiled SDK-host examples](https://github.com/Avanade/UnitTestEx/blob/main/tests/UnitTestEx.Azure.Functions.Durable.Test/FluentDurableTaskTest.cs)
 - [Request additional scenarios](https://github.com/Avanade/UnitTestEx/issues/new/choose)

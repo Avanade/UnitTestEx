@@ -15,6 +15,24 @@ namespace UnitTestEx.Azure.Functions.Durable.Test;
 [TestFixture]
 public sealed class ClassBasedOrchestrationTest
 {
+    /// <summary>Combines SDK class discovery and Functions method discovery through the preferred fluent entry point.</summary>
+    [Test]
+    public async Task DurableTaskCombinesClassAndFunctionDiscovery()
+    {
+        using var functions = FunctionTester.Create<WorkflowActivities>();
+        await using var run = await functions.DurableTask().WithSelfDiscovery<ClassBasedEchoOrchestrator>().WithSelfDiscovery()
+            .Orchestrator<string, string>("CombinedDiscovery", async (context, input) =>
+            {
+                string value = await context.CallSubOrchestratorAsync<string>(nameof(ClassBasedEchoOrchestrator), input);
+                return await context.CallActivityAsync<string>(nameof(ActivityTransforms.NormalizeReference), value);
+            })
+            .Activity<string, string>("ClassBasedEchoActivity", (_, input) => $"processed:{input}")
+            .StartAsync("value");
+
+        await run.WaitForCompletionAsync(assert: result => result.AssertCompleted().AssertOutput("PROCESSED:VALUE"));
+        run.Verify();
+    }
+
     /// <summary>Registers and runs a typed TaskOrchestrator through the host's public registry API.</summary>
     [Test]
     public async Task ExecutesTypedTaskOrchestrator()
