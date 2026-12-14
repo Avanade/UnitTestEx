@@ -12,12 +12,14 @@ Use the `UnitTestEx.DurableTask` preview package with matching regular UnitTestE
 
 Use `GenericTester.Create<TEntryPoint>()`, `ApiTester.Create<TProgram>()`, or the corresponding `WithGenericTester<T>` / `WithApiTester<T>` fixture. Preserve ordinary tester startup/configuration; apply service replacements before host initialization. Do not require a DTS worker or invent test-only orchestration startup.
 
+If the host registers its own worker (`AddDurableTaskWorker(...)`, e.g. `.UseDurableTaskScheduler(...)`), call `Test.UseDurableTask()` once before the host is built (fixture `OnConfiguration`/one-time set-up). It removes only that worker's hosted service(s), never other hosted services, and never resets the host. Never use `RemoveAll<IHostedService>()`. `DurableTask()` throws if the worker is still registered; `UseDurableTask(removeWorkers: false)` deliberately keeps it. Do not expect the host's `DurableTaskClient` to target the in-memory backend; pass `session.Client` explicitly. Each run/session owns its backend, so shared-fixture tests may reuse instance IDs.
+
 Import `UnitTestEx.Azure.Functions.Durable.TestHost` for shared APIs. This retained compatibility namespace does not introduce a Functions dependency. Call `tester.DurableTask()` to create the builder on the existing tester; it is not a fixture or an application-host owner.
 
 Select one registration path:
 
 - `.WithSelfDiscovery()` scans only the tester's application assembly; `.WithSelfDiscovery<TMarker>()` adds exactly that marker assembly. Concrete closed SDK `ITaskOrchestrator` / `ITaskActivity` implementations use `[DurableTask]` names or type names. Abstract/open generic types and duplicate discovered names fail early.
-- `.ConfigureRegistry(Application.RegisterTasks)` reuses the application's `Action<DurableTaskRegistry>`. Explicit entries override discovery. Custom factories remain application-owned registrations; the pinned SDK's default class factories are adapted for tester DI.
+- `.ConfigureRegistry(Application.RegisterTasks)` reuses the application's `Action<DurableTaskRegistry>`; `.ConfigureRegistryFromHost(workerName?)` replays the host's own `AddTasks(...)` registrations. Explicit entries override discovery. Custom factories remain application-owned registrations; the pinned SDK's default class factories are adapted for tester DI.
 - `.Orchestrator<TIn,TOut>(name, delegateOrInstance)` and `.Activity<TIn,TOut>(...)` provide explicit handlers. Caller-created instances/dependencies remain caller-owned.
 
 Select a discovered/registered root with `.Orchestrator<TIn,TOut>(name)` (or `.Orchestrator<TOut>(name)` without input). Use `.StartAsync(input)` then bounded waits/assertions. Real activity invocations own fresh async **application** scopes, including retries. Each orchestration instance retains its scope across replay/continuation until its run/session is disposed. Do not assume replay reconstructs the task.

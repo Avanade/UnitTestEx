@@ -93,6 +93,14 @@ public sealed class DurableTaskTestBuilder<TEntryPoint, TSelf> where TEntryPoint
         return new DurableTaskTestBuilder<TEntryPoint, TSelf>(_tester, Append(_configureRegistry, configureRegistry), _configureServices, _discoveredActivities);
     }
 
+    /// <summary>Configures explicit SDK registry entries by replaying the tester host's own worker task registrations (as added via <c>AddDurableTaskWorker(...).AddTasks(...)</c>).</summary>
+    /// <param name="workerName">The worker name; defaults to the default (unnamed) worker.</param>
+    /// <returns>A new builder with the additional registry configuration.</returns>
+    /// <remarks>Equivalent to <see cref="ConfigureRegistry(Action{DurableTaskRegistry})"/> with the host's registration callback(s); these are explicit registrations and override discovered handlers with the same name.
+    /// The host's worker hosted service is not required (and is typically removed via <c>UseDurableTask()</c>).</remarks>
+    public DurableTaskTestBuilder<TEntryPoint, TSelf> ConfigureRegistryFromHost(string? workerName = null)
+        => ConfigureRegistry(registry => DurableTaskHostWorkers.ApplyHostRegistry(_tester.Services, workerName, registry));
+
     /// <summary>Starts the SDK host without scheduling an orchestration.</summary>
     /// <returns>A disposable session exposing the client for a starter function and observation of its orchestrations.</returns>
     /// <remarks>Register handlers explicitly or opt into self-discovery before starting. The caller must dispose the session before its application tester.</remarks>

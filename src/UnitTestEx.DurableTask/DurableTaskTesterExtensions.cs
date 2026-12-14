@@ -10,13 +10,29 @@ namespace UnitTestEx.Azure.Functions.Durable.TestHost;
 /// <summary>Provides host-neutral in-memory Durable Task testing for all application testers.</summary>
 public static class DurableTaskTesterExtensions
 {
+    /// <summary>Configures the tester's host for in-memory Durable Task testing by removing only the application's own Durable Task worker hosted service(s) when the host is built.</summary>
+    /// <typeparam name="TSelf">The concrete tester type.</typeparam>
+    /// <param name="tester">The owning tester.</param>
+    /// <param name="removeWorkers"><c>true</c> to remove the 'AddDurableTaskWorker' hosted service(s) (all names); <c>false</c> to explicitly keep them (acknowledging they may connect to a real backend).</param>
+    /// <returns>The <typeparamref name="TSelf"/> to support fluent-style method-chaining.</returns>
+    /// <remarks>Invoke during the fixture's one-time set-up, before the host is built. Other <see cref="Microsoft.Extensions.Hosting.IHostedService"/> registrations are unaffected. Repeated calls are no-ops; the host is never reset.
+    /// <para>Required by <see cref="DurableTask{TSelf}(TesterBase{TSelf})"/> when the host registers a Durable Task worker.</para></remarks>
+    /// <exception cref="InvalidOperationException">The host was already built without <c>UseDurableTask()</c>, or a repeated call conflicts.</exception>
+    public static TSelf UseDurableTask<TSelf>(this TesterBase<TSelf> tester, bool removeWorkers = true) where TSelf : TesterBase<TSelf>
+    {
+        DurableTaskHostWorkers.Use(tester, removeWorkers);
+        return (TSelf)tester;
+    }
+
     /// <summary>Creates a fluent Durable Task builder using the tester's application services and captured logging.</summary>
     /// <typeparam name="TSelf">The concrete tester type.</typeparam>
     /// <param name="tester">The owning tester.</param>
     /// <returns>The immutable Durable Task builder.</returns>
+    /// <exception cref="InvalidOperationException">The host registers a Durable Task worker without <see cref="UseDurableTask{TSelf}(TesterBase{TSelf}, bool)"/>.</exception>
     public static DurableTaskTestBuilder<TSelf, TSelf> DurableTask<TSelf>(this TesterBase<TSelf> tester) where TSelf : TesterBase<TSelf>
     {
         ArgumentNullException.ThrowIfNull(tester);
+        DurableTaskHostWorkers.EnsureNoUnmanagedWorker(tester);
         return new(tester);
     }
 
@@ -26,11 +42,19 @@ public static class DurableTaskTesterExtensions
     /// <param name="configure">The SDK registry configuration, including application registration callbacks.</param>
     /// <param name="configureServices">Optional configuration for the separate SDK host service collection.</param>
     /// <returns>The started SDK host; the caller owns its lifetime.</returns>
-    public static async Task<DurableTaskTestHost> StartDurableTaskTestHostAsync<TSelf>(this TesterBase<TSelf> tester, Action<DurableTaskRegistry> configure, Action<IServiceCollection>? configureServices = null)
+    /// <exception cref="InvalidOperationException">The host registers a Durable Task worker without <see cref="UseDurableTask{TSelf}(TesterBase{TSelf}, bool)"/>.</exception>
+    public static Task<DurableTaskTestHost> StartDurableTaskTestHostAsync<TSelf>(this TesterBase<TSelf> tester, Action<DurableTaskRegistry> configure, Action<IServiceCollection>? configureServices = null)
         where TSelf : TesterBase<TSelf>
     {
         ArgumentNullException.ThrowIfNull(tester);
         ArgumentNullException.ThrowIfNull(configure);
+        DurableTaskHostWorkers.EnsureNoUnmanagedWorker(tester);
+        return StartTestHostAsync(tester, configure, configureServices);
+    }
+
+    /// <summary>Starts the SDK host with tester-scoped class registrations once the arguments and application worker have been validated.</summary>
+    private static async Task<DurableTaskTestHost> StartTestHostAsync(TesterBase tester, Action<DurableTaskRegistry> configure, Action<IServiceCollection>? configureServices)
+    {
         var lifetime = new DurableTaskDiscoveryRun(tester.Services);
 
         DurableTaskTestHost? host = null;

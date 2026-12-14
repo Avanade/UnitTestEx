@@ -6,7 +6,7 @@ Both Durable packages remain non-exhaustive previews, versioned as the regular U
 
 ## Register and run SDK task classes
 
-Use the tester's normal application configuration and service replacements. A standalone `Microsoft.DurableTask.Worker.AzureManaged` application does not need a running DTS worker in these tests.
+Use the tester's normal application configuration and service replacements. A standalone `Microsoft.DurableTask.Worker.AzureManaged` application does not need a running DTS worker in these tests; see [the application's own worker](#the-applications-own-worker) when its host registers one.
 
 ```csharp
 using UnitTestEx;
@@ -23,7 +23,7 @@ await run.WaitForCompletionAsync(assert: result => result.AssertCompleted());
 run.Verify();
 ```
 
-The names/types above are placeholders for the application. The [compiled examples](../tests/UnitTestEx.DurableTask.Test) include real class orchestrations, activities, scoped dependencies, captured logs, mocks, failure metadata, events and timeouts. `ApiDurableTaskTest` and `GenericDurableTaskFixtureTest` exercise both fixture entry points.
+The names/types above are placeholders for the application. The [compiled examples](../tests/UnitTestEx.DurableTask.Test) include real class orchestrations, activities, scoped dependencies, captured logs, mocks, failure metadata, events and timeouts. `ApiDurableTaskTest` and `GenericDurableTaskFixtureTest` exercise both fixture entry points; `DurableTaskWorkerApiTest` shows a shared host with its own worker removed.
 
 `DurableTask()` creates the fluent SDK-host builder. It is an extension on the application tester, not a fixture or a host-lifetime wrapper. The shared public types/extensions retain the original `UnitTestEx.Azure.Functions.Durable.TestHost` namespace, and `VirtualTimeOrchestrationContext` retains `UnitTestEx.Azure.Functions.Durable`, to preserve existing source and binary references. These namespace names do **not** require Functions packages.
 
@@ -45,6 +45,39 @@ await using var session = await tester.DurableTask()
 ```
 
 The pinned SDK's default orchestrator factories require parameterless construction. UnitTestEx adapts their validated SDK-owned type registrations to application DI; custom factories are left intact. This compatibility adapter is specific to the pinned SDK, not a promise of compatibility with arbitrary future SDK factories.
+
+`.ConfigureRegistryFromHost(workerName?)` instead replays the host's own `AddDurableTaskWorker(...).AddTasks(...)` registrations (the default worker unless named), using the host's public options configuration. They are explicit registrations, so they override discoveries. It is opt-in, never an implicit default, and fails if the host has no registry configuration for that worker.
+
+## The application's own worker
+
+A host that calls `AddDurableTaskWorker(...)` (for example with `.UseDurableTaskScheduler(...)`) registers the worker as a hosted service. Hosts that start (for example `ApiTester`) would then run the real worker against its real backend alongside the in-memory host. Remove it explicitly, once, before the host is built:
+
+```csharp
+public class OrderTest : WithApiTester<Program>
+{
+    protected override void OnConfiguration() => Test.UseDurableTask();
+
+    [Test]
+    public async Task Process()
+    {
+        await using var run = await Test.DurableTask().ConfigureRegistryFromHost()
+            .Orchestrator<OrderRequest, string?>("OrderProcessOrchestrator")
+            .StartAsync(request);
+        (await run.WaitForCompletionAsync()).AssertCompleted();
+    }
+}
+```
+
+- `UseDurableTask()` removes only the hosted service(s) registered by `AddDurableTaskWorker` (all worker names), matched exactly against the pinned SDK's registration. Every other `IHostedService` (outbox relays, subscribers, etc.) still runs; a blanket `RemoveAll<IHostedService>()` is unnecessary.
+- It is tester configuration, applied when the host is built, and never resets or rebuilds a host. Repeated calls are no-ops; a conflicting repeat throws. Calling it after the host was built without it throws, because the real worker has already started; move it earlier (for example the fixture's `OnConfiguration` or one-time set-up), or explicitly `ResetHost()` first.
+- `DurableTask()` and `StartDurableTaskTestHostAsync(...)` throw with this guidance when the host registers a worker without `UseDurableTask()`. Hosts without a worker need nothing. `UseDurableTask(removeWorkers: false)` deliberately keeps the worker(s) and permits testing; nothing bypasses the check silently.
+- The same rule applies to `FunctionTester`. The Functions Durable extension registers no application worker, so existing Functions tests are unaffected; only an application that adds its own worker must call `UseDurableTask()`.
+
+The host's registered `DurableTaskClient` is **not** rerouted: it still targets the real backend if application code uses it. The in-memory backend is per run/session, so a single host-wide client cannot unambiguously target it. Pass `session.Client` explicitly to the code under test, or replace the application's client-using adapter, as described in [events and sessions](#events-status-and-timer-races).
+
+### Isolation in shared fixtures
+
+Each `StartAsync()` run and each `StartHostAsync()` session owns its own in-memory backend, disposed with it; the backend is never shared through the tester. Tests sharing one tester (and host) may therefore reuse instance IDs and run in parallel without seeing each other's instances, and no host reset is involved. Shared application state (databases, singletons) remains shared, as for any shared fixture.
 
 ## DI, logging and lifetime
 

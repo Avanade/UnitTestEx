@@ -1,0 +1,68 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using NUnit.Framework;
+using UnitTestEx.AspNetCore;
+using UnitTestEx.Azure.Functions.Durable.TestHost;
+
+namespace UnitTestEx.DurableTask.Test;
+
+/// <summary>Verifies the guard against an application's real Durable Task worker running alongside the in-memory host.</summary>
+[TestFixture]
+public sealed class DurableTaskWorkerGuardTest
+{
+    /// <summary>Creates an API tester whose application registers the specified workers.</summary>
+    private static ApiTester<Api.Program> CreateTester(HostedServiceCounter counter, params string[] workerNames)
+        => ApiTester.Create<Api.Program>().UseAdditionalConfiguration([new("SpecialKey", "VerySpecialValue")]).ConfigureServices(services => WorkerHostRegistration.Register(services, counter, workerNames));
+
+    /// <summary>Without 'UseDurableTask()' the builder and host entry points fail with guidance, and a late call cannot fix an already started host.</summary>
+    [Test]
+    public void UnmanagedWorkerFails()
+    {
+        var counter = new HostedServiceCounter();
+        using var test = CreateTester(counter);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => test.DurableTask());
+        Assert.That(ex!.Message, Does.Contain("UseDurableTask()").And.Contain("'<default>'"));
+        Assert.ThrowsAsync<InvalidOperationException>(() => test.StartDurableTaskTestHostAsync(WorkerHostRegistration.RegisterTasks));
+        Assert.That(() => counter.WorkerStarts, Is.EqualTo(1).After(5000, 10), "The real worker started, which is why the guard exists.");
+
+        var late = Assert.Throws<InvalidOperationException>(() => test.UseDurableTask());
+        Assert.That(late!.Message, Does.Contain("before the tester's host is built"));
+    }
+
+    /// <summary>Explicitly keeping the worker acknowledges it and permits in-memory testing.</summary>
+    [Test]
+    public void AcknowledgedWorkerIsKept()
+    {
+        var counter = new HostedServiceCounter();
+        using var test = CreateTester(counter).UseDurableTask(removeWorkers: false);
+
+        Assert.That(test.DurableTask(), Is.Not.Null);
+        Assert.That(() => counter.WorkerStarts, Is.EqualTo(1).After(5000, 10));
+    }
+
+    /// <summary>All named workers are removed while unrelated hosted services remain.</summary>
+    [Test]
+    public void NamedWorkersAreRemoved()
+    {
+        var counter = new HostedServiceCounter();
+        using var test = CreateTester(counter, "orders", "billing").UseDurableTask();
+
+        Assert.That(test.DurableTask(), Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(test.Services.GetServices<IHostedService>().OfType<CountingHostedService>().Count(), Is.EqualTo(1));
+            Assert.That(counter.WorkerStarts, Is.Zero);
+            Assert.That(counter.HostedStarts, Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>A host without a worker needs no 'UseDurableTask()'; replaying a missing host registry fails clearly.</summary>
+    [Test]
+    public void NoWorkerNeedsNoUse()
+    {
+        using var test = GenericTester.Create<DurableEntryPoint>();
+        var ex = Assert.ThrowsAsync<InvalidOperationException>(() => test.DurableTask().ConfigureRegistryFromHost().Orchestrator<FlowInput, string>("ScopedFlow").StartAsync(new FlowInput("work", TimeSpan.FromMilliseconds(50))));
+        Assert.That(ex!.Message, Does.Contain("no Durable Task registry configuration"));
+    }
+}
