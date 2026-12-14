@@ -268,7 +268,7 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
             catch (Exception error) { (errors ??= []).Add(error); }
         }
 
-        foreach (var instance in idle.Reverse())
+        foreach (var instance in Enumerable.Reverse(idle))
         {
             try { await instance.DisposeAsync().ConfigureAwait(false); }
             catch (Exception error) { (errors ??= []).Add(error); }
