@@ -20,6 +20,7 @@ internal sealed class RegistryDurableTaskActivity(Func<IServiceProvider, ITaskAc
     public async Task<object?> RunAsync(TaskActivityContext context, object? input)
     {
         var instance = Instance;
+        lifetime.BeginInvocation(instance);
 
         try { return await ((ITaskActivity)instance.Instance).RunAsync(context, input).ConfigureAwait(false); }
         finally

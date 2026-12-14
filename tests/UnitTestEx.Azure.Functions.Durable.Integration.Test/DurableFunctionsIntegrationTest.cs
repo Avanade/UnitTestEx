@@ -3,6 +3,7 @@ using NUnit.Framework;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using UnitTestEx.Abstractions;
 using UnitTestEx.Aspire;
 using UnitTestEx.DurableFunction;
 
@@ -44,18 +45,25 @@ public sealed class DurableFunctionsIntegrationTest
         Assert.That(status.GetProperty("customStatus").Deserialize<FinalizationStatus>(JsonOptions)?.Stage, Is.EqualTo("Finalizing"));
 
         // Resource logs are forwarded asynchronously; wait for publication before checking the complete application path.
-        await tester.EventuallyAsync(_ =>
+        // NUnit records a failed assertion even when it is caught, so probe through an implementor that throws an ordinary exception instead.
+        var implementor = tester.Implementor;
+        tester.ReplaceTestFrameworkImplementor(new ProbeImplementor(implementor));
+        try
         {
-            try
+            await tester.EventuallyAsync(_ =>
             {
-                tester.AssertLogContains("Published workflow BATCH-7 with total 120.", "durable-functions");
-                return Task.FromResult(true);
-            }
-            catch (AssertionException)
-            {
-                return Task.FromResult(false);
-            }
-        }, observed => observed, cancellationToken: deadline.Token);
+                try
+                {
+                    tester.AssertLogContains("Published workflow BATCH-7 with total 120.", "durable-functions");
+                    return Task.FromResult(true);
+                }
+                catch (ProbeFailedException)
+                {
+                    return Task.FromResult(false);
+                }
+            }, observed => observed, cancellationToken: deadline.Token);
+        }
+        finally { tester.ReplaceTestFrameworkImplementor(implementor); }
         tester.Checkpoint("Real Durable batch completed.");
         tester.AssertLogContains("Processing item A.", "durable-functions");
         tester.AssertLogContains("Processing item B.", "durable-functions");
@@ -185,6 +193,26 @@ public sealed class DurableFunctionsIntegrationTest
         if (client.BaseAddress is null || uri.GetLeftPart(UriPartial.Authority) != client.BaseAddress.GetLeftPart(UriPartial.Authority))
             throw new InvalidOperationException("Durable management URL does not belong to the test Functions host.");
         return uri;
+    }
+
+    /// <summary>Signals an unmet probe condition without recording a framework assertion failure.</summary>
+    private sealed class ProbeFailedException(string? message) : Exception(message);
+
+    /// <summary>Forwards output to the framework while converting assertion failures into <see cref="ProbeFailedException"/> for polling.</summary>
+    /// <param name="inner">The framework implementor to forward to.</param>
+    private sealed class ProbeImplementor(TestFrameworkImplementor inner) : TestFrameworkImplementor
+    {
+        /// <inheritdoc/>
+        public override void WriteLine(string? message) => inner.WriteLine(message);
+
+        /// <inheritdoc/>
+        public override void AssertAreEqual<T>(T? expected, T? actual, string? message = null) where T : default => inner.AssertAreEqual(expected, actual, message);
+
+        /// <inheritdoc/>
+        public override void AssertFail(string? message) => throw new ProbeFailedException(message);
+
+        /// <inheritdoc/>
+        public override void AssertInconclusive(string? message) => inner.AssertInconclusive(message);
     }
 
     /// <summary>Reports nonexpected HTTP responses with their bodies rather than losing extension diagnostics.</summary>

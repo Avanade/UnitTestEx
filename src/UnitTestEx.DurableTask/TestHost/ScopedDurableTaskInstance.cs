@@ -40,18 +40,38 @@ internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
         finally { await _scope.DisposeAsync().ConfigureAwait(false); }
     }
 
-    /// <summary>Tracks provider-owned instances without resolving a service twice.</summary>
-    private sealed class TrackingProvider(IServiceProvider inner) : IServiceProvider
+    /// <summary>Tracks provider-owned instances (including collection elements and keyed services) without resolving a service twice.</summary>
+    private sealed class TrackingProvider(IServiceProvider inner) : IServiceProvider, IKeyedServiceProvider
     {
         /// <summary>Gets the objects returned directly by the application provider.</summary>
         internal HashSet<object> Resolved { get; } = new(ReferenceEqualityComparer.Instance);
 
         /// <inheritdoc/>
-        public object? GetService(Type serviceType)
+        public object? GetService(Type serviceType) => Track(serviceType, inner.GetService(serviceType));
+
+        /// <inheritdoc/>
+        public object? GetKeyedService(Type serviceType, object? serviceKey)
+            => Track(serviceType, (inner as IKeyedServiceProvider ?? throw new InvalidOperationException("The application service provider does not support keyed services.")).GetKeyedService(serviceType, serviceKey));
+
+        /// <inheritdoc/>
+        public object GetRequiredKeyedService(Type serviceType, object? serviceKey)
+            => Track(serviceType, (inner as IKeyedServiceProvider ?? throw new InvalidOperationException("The application service provider does not support keyed services.")).GetRequiredKeyedService(serviceType, serviceKey))!;
+
+        /// <summary>Records a resolved service, and each element of a resolved <see cref="IEnumerable{T}"/>, as provider-owned.</summary>
+        private object? Track(Type serviceType, object? service)
         {
-            object? service = inner.GetService(serviceType);
-            if (service is not null)
-                Resolved.Add(service);
+            if (service is null)
+                return null;
+
+            Resolved.Add(service);
+            if (serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(IEnumerable<>) && service is System.Collections.IEnumerable items)
+            {
+                foreach (object? item in items)
+                {
+                    if (item is not null)
+                        Resolved.Add(item);
+                }
+            }
 
             return service;
         }

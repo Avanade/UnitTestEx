@@ -99,16 +99,40 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
     private readonly object _sync = new();
     private DataConverter? _converter;
     private readonly HashSet<ScopedDurableTaskInstance> _factoryInstances = [];
+    private readonly HashSet<ScopedDurableTaskInstance> _activeInstances = [];
+    private readonly List<Task> _pendingDisposals = [];
 
-    /// <summary>Creates and tracks an SDK-factory task in an application scope.</summary>
+    /// <summary>Creates and tracks an SDK-factory task in an application scope; a failed construction releases its scope immediately.</summary>
     internal ScopedDurableTaskInstance CreateInstance(Func<IServiceProvider, object> factory, bool ownsInstance = true)
     {
         lock (_sync)
         {
             var instance = new ScopedDurableTaskInstance(applicationServices);
             _factoryInstances.Add(instance);
-            instance.Initialize(factory, ownsInstance);
-            return instance;
+            try
+            {
+                instance.Initialize(factory, ownsInstance);
+                return instance;
+            }
+            catch
+            {
+                _factoryInstances.Remove(instance);
+                var disposal = instance.DisposeAsync();
+                if (!disposal.IsCompletedSuccessfully)
+                    _pendingDisposals.Add(disposal.AsTask());
+
+                throw;
+            }
+        }
+    }
+
+    /// <summary>Marks an activity instance as executing so that run disposal leaves its release to the invocation itself.</summary>
+    internal void BeginInvocation(ScopedDurableTaskInstance instance)
+    {
+        lock (_sync)
+        {
+            if (_factoryInstances.Remove(instance))
+                _activeInstances.Add(instance);
         }
     }
 
@@ -116,7 +140,14 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
     internal async ValueTask ReleaseInstanceAsync(ScopedDurableTaskInstance instance)
     {
         try { await instance.DisposeAsync().ConfigureAwait(false); }
-        finally { lock (_sync) _factoryInstances.Remove(instance); }
+        finally
+        {
+            lock (_sync)
+            {
+                _factoryInstances.Remove(instance);
+                _activeInstances.Remove(instance);
+            }
+        }
     }
 
     /// <summary>Reuses an application's SDK registry callback while binding all factories to tester scopes.</summary>
@@ -217,10 +248,27 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
     }
 
     /// <inheritdoc/>
+    /// <remarks>Activities still executing when the SDK host stops are not disposed here; each invocation releases its own scope when it completes.</remarks>
     public async ValueTask DisposeAsync()
     {
         List<Exception>? errors = null;
-        foreach (var instance in _factoryInstances.Reverse())
+        ScopedDurableTaskInstance[] idle;
+        Task[] pending;
+        lock (_sync)
+        {
+            idle = [.. _factoryInstances];
+            _factoryInstances.Clear();
+            pending = [.. _pendingDisposals];
+            _pendingDisposals.Clear();
+        }
+
+        foreach (var task in pending)
+        {
+            try { await task.ConfigureAwait(false); }
+            catch (Exception error) { (errors ??= []).Add(error); }
+        }
+
+        foreach (var instance in idle.Reverse())
         {
             try { await instance.DisposeAsync().ConfigureAwait(false); }
             catch (Exception error) { (errors ??= []).Add(error); }
