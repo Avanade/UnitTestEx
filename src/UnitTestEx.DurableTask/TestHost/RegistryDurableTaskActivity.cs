@@ -20,13 +20,11 @@ internal sealed class RegistryDurableTaskActivity(Func<IServiceProvider, ITaskAc
     public async Task<object?> RunAsync(TaskActivityContext context, object? input)
     {
         var instance = Instance;
-        lifetime.BeginInvocation(instance);
+        _instance = null;
+        if (!lifetime.BeginInvocation(instance))
+            throw new ObjectDisposedException(nameof(DurableTaskDiscoveryRun), "The Durable Task test run was disposed before the activity could execute.");
 
         try { return await ((ITaskActivity)instance.Instance).RunAsync(context, input).ConfigureAwait(false); }
-        finally
-        {
-            _instance = null;
-            await lifetime.ReleaseInstanceAsync(instance).ConfigureAwait(false);
-        }
+        finally { await lifetime.ReleaseInstanceAsync(instance).ConfigureAwait(false); }
     }
 }

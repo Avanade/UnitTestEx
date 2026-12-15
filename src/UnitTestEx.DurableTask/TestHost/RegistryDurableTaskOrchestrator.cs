@@ -26,7 +26,7 @@ internal sealed class RegistryDurableTaskOrchestrator(Func<IServiceProvider, ITa
     /// <summary>Creates the adapter used by the SDK for each orchestration execution.</summary>
     internal ITaskOrchestrator Create() => new Adapter(this);
 
-    /// <summary>Gets the instance retained across replay and continuation for a given instance identifier.</summary>
+    /// <summary>Gets a fresh task for each execution episode (as the SDK does), resolved from the application scope retained across replay and continuation for the instance identifier.</summary>
     private ITaskOrchestrator GetInstance(string instanceId)
     {
         lock (_sync)
@@ -39,6 +39,8 @@ internal sealed class RegistryDurableTaskOrchestrator(Func<IServiceProvider, ITa
                 _pending = null;
                 _instances.Add(instanceId, instance);
             }
+            else
+                instance.Renew(provider => factory(provider), ownsInstance);
 
             return (ITaskOrchestrator)instance.Instance;
         }

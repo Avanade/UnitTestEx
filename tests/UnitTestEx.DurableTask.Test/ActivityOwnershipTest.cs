@@ -105,6 +105,97 @@ public sealed class ActivityOwnershipTest
         await run.WaitForCompletionAsync(assert: result => result.AssertCompleted().AssertOutput("factory:value|constructor:value"));
     }
 
+    /// <summary>Each execution episode gets a fresh orchestrator (as the SDK creates one per episode), so instance state does not carry across replays; superseded owned instances are disposed with the run.</summary>
+    [Test]
+    public async Task RegistryOrchestratorIsFreshPerEpisode()
+    {
+        using var tester = GenericTester.Create<DurableEntryPoint>();
+        await using (var run = await tester.DurableTask().ConfigureRegistry(registry =>
+        {
+            registry.AddOrchestrator<EpisodeOrchestrator>("EpisodeFlow");
+            registry.AddActivityFunc<string, string>("EpisodeEcho", (_, input) => input);
+        }).Orchestrator<string, int>("EpisodeFlow").StartAsync("value"))
+            await run.WaitForCompletionAsync(assert: result => result.AssertCompleted().AssertOutput(1));
+
+        Assert.That(EpisodeOrchestrator.Created, Is.GreaterThan(1), "The orchestration should have replayed across episodes.");
+        Assert.That(EpisodeOrchestrator.Disposed, Is.EqualTo(EpisodeOrchestrator.Created));
+    }
+
+    /// <summary>Instances returned by user factory delegates (directly, or indirectly through a resolved holder service) remain caller-owned and are never disposed by UnitTestEx.</summary>
+    [Test]
+    public async Task DelegateFactoryActivitiesRemainCallerOwned()
+    {
+        var withProvider = new CountingActivity();
+        var withoutProvider = new CountingActivity();
+        var holder = new ActivityHolder(new CountingActivity());
+        using var tester = GenericTester.Create<DurableEntryPoint>().ConfigureServices(services => services.AddSingleton(holder));
+        await using (var run = await tester.DurableTask().ConfigureRegistry(registry =>
+        {
+            registry.AddOrchestratorFunc<string, string>("SharedFlow", async (context, input) =>
+                $"{await context.CallActivityAsync<string>("WithProvider", input)}{await context.CallActivityAsync<string>("WithProvider", input)}{await context.CallActivityAsync<string>("WithoutProvider", input)}{await context.CallActivityAsync<string>("ViaHolder", input)}");
+            registry.AddActivity("WithProvider", _ => withProvider);
+            registry.AddActivity("WithoutProvider", withoutProvider);
+            registry.AddActivity("ViaHolder", provider => provider.GetRequiredService<ActivityHolder>().Activity);
+        }).Orchestrator<string, string>("SharedFlow").StartAsync("x"))
+            await run.WaitForCompletionAsync(assert: result => result.AssertCompleted().AssertOutput("xxxx"));
+
+        Assert.That(withProvider.DisposeCount + withoutProvider.DisposeCount + holder.Activity.DisposeCount, Is.Zero);
+    }
+
+    /// <summary>An activity whose instance was created before run disposal claimed it is rejected rather than executed while its scope is being disposed.</summary>
+    [Test]
+    public async Task ActivityClaimedByDisposalIsNotExecuted()
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var assembly = typeof(DurableTaskTestHostFactory).Assembly;
+        var runType = assembly.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.DurableTaskDiscoveryRun", true)!;
+        var run = (IAsyncDisposable)Activator.CreateInstance(runType, [services])!;
+        var activity = new CountingActivity();
+        Func<IServiceProvider, ITaskActivity> factory = _ => activity;
+        var adapter = (ITaskActivity)Activator.CreateInstance(assembly.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.RegistryDurableTaskActivity", true)!,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic, null, [factory, run, true, null], null)!;
+
+        Assert.That(adapter.InputType, Is.EqualTo(typeof(string)));
+        await run.DisposeAsync();
+
+        Assert.ThrowsAsync<ObjectDisposedException>(() => adapter.RunAsync(null!, "x"));
+        Assert.That(activity.Runs, Is.Zero);
+    }
+
+    /// <summary>Holds a caller-created activity, so a factory returning it resolves only the holder.</summary>
+    /// <param name="Activity">The held activity.</param>
+    private sealed record ActivityHolder(CountingActivity Activity);
+
+    /// <summary>Counts creation and disposal while returning how many times this instance has run, which is 1 only when each episode is fresh.</summary>
+    private sealed class EpisodeOrchestrator : TaskOrchestrator<string, int>, IDisposable
+    {
+        private int _runs;
+
+        /// <summary>Initializes a new instance of the <see cref="EpisodeOrchestrator"/> class.</summary>
+        public EpisodeOrchestrator() => Interlocked.Increment(ref _created);
+
+        private static int _created;
+        private static int _disposed;
+
+        /// <summary>Gets the number of instances created.</summary>
+        public static int Created => _created;
+
+        /// <summary>Gets the number of instances disposed.</summary>
+        public static int Disposed => _disposed;
+
+        /// <inheritdoc/>
+        public override async Task<int> RunAsync(TaskOrchestrationContext context, string input)
+        {
+            _runs++;
+            await context.CallActivityAsync<string>("EpisodeEcho", input);
+            await context.CallActivityAsync<string>("EpisodeEcho", input);
+            return _runs;
+        }
+
+        /// <inheritdoc/>
+        public void Dispose() => Interlocked.Increment(ref _disposed);
+    }
+
     /// <summary>Blocks until released, recording whether its scoped dependency was disposed underneath it.</summary>
     private sealed class BlockedActivity(ScopedProbe probe, List<ScopedProbe> probes, TaskCompletionSource started, TaskCompletionSource release, TaskCompletionSource<bool> completed) : TaskActivity<string, string>
     {
@@ -125,8 +216,15 @@ public sealed class ActivityOwnershipTest
         /// <summary>Gets the number of times the task has been disposed.</summary>
         public int DisposeCount { get; private set; }
 
+        /// <summary>Gets the number of times the task has run.</summary>
+        public int Runs { get; private set; }
+
         /// <inheritdoc/>
-        public override Task<string> RunAsync(TaskActivityContext context, string input) => Task.FromResult(input);
+        public override Task<string> RunAsync(TaskActivityContext context, string input)
+        {
+            Runs++;
+            return Task.FromResult(input);
+        }
 
         /// <inheritdoc/>
         public void Dispose() => DisposeCount++;

@@ -52,11 +52,13 @@ public sealed class DiscoveryEdgeTest
         Assert.That(error.InnerException!.Message, Does.Contain("Duplicate").And.Contain("First").And.Contain("Second"));
     }
 
-    /// <summary>Uses an unannotated class name and lets explicit registrations override discovered tasks.</summary>
-    [Test]
-    public async Task TypeNameAndExplicitOverride()
+    /// <summary>Uses the class name for an unannotated class or an unnamed '[DurableTask]' attribute, and lets explicit registrations override discovered tasks.</summary>
+    /// <param name="unnamedAttribute">Whether the class has an unnamed '[DurableTask]' attribute rather than none.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task TypeNameAndExplicitOverride(bool unnamedAttribute)
     {
-        Type marker = CreateAssembly([("PlainActivity", null)]);
+        Type marker = CreateAssembly([("PlainActivity", unnamedAttribute ? string.Empty : null)]);
         using var tester = GenericTester.Create();
         var builder = Discover(tester.DurableTask(), marker);
         await using (var real = await builder.Orchestrator<string, string>("Real", (context, input) => context.CallActivityAsync<string>("PlainActivity", input)).StartAsync("value"))
@@ -73,7 +75,7 @@ public sealed class DiscoveryEdgeTest
         => (DurableTaskTestBuilder<T, T>)builder.GetType().GetMethods().Single(method => method.Name == "WithSelfDiscovery" && method.IsGenericMethod)
             .MakeGenericMethod(marker).Invoke(builder, null)!;
 
-    /// <summary>Creates a bounded discovery assembly without contaminating the normal application's task assembly.</summary>
+    /// <summary>Creates a bounded discovery assembly without contaminating the normal application's task assembly; an empty task name applies an unnamed '[DurableTask]' attribute.</summary>
     private static Type CreateAssembly((string TypeName, string? TaskName)[] types, bool abstractType = false, bool generic = false)
     {
         var assembly = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName($"Discovery_{Guid.NewGuid():N}"), AssemblyBuilderAccess.RunAndCollect);
@@ -85,7 +87,7 @@ public sealed class DiscoveryEdgeTest
             if (generic)
                 type.DefineGenericParameters("T");
             if (item.TaskName is not null)
-                type.SetCustomAttribute(new CustomAttributeBuilder(typeof(DurableTaskAttribute).GetConstructor([typeof(string)])!, [item.TaskName]));
+                type.SetCustomAttribute(new CustomAttributeBuilder(typeof(DurableTaskAttribute).GetConstructor([typeof(string)])!, [item.TaskName.Length == 0 ? null : item.TaskName]));
             if (!abstractType)
             {
                 var method = type.DefineMethod("RunAsync", MethodAttributes.Public | MethodAttributes.Virtual, typeof(Task<string>), [typeof(TaskActivityContext), typeof(string)]);

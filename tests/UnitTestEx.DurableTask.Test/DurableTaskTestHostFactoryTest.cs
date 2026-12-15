@@ -37,4 +37,21 @@ public sealed class DurableTaskTestHostFactoryTest
         Assert.ThrowsAsync<ArgumentException>(() => DurableTaskTestHostFactory.StartAsync(registry => registry.AddActivityFunc("Duplicate", _ => { }).AddActivityFunc("Duplicate", _ => { }), options));
         Assert.That(started, Is.False, "The upstream host must not be started when its registry configuration fails.");
     }
+
+    /// <summary>A failing host service configuration fails before the upstream host binds its port, so no listener is left running.</summary>
+    [Test]
+    public void ServiceConfigurationFailureDoesNotLeakListener()
+    {
+        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        int port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+
+        var options = new DurableTaskTestHostOptions { Port = port, ConfigureServices = _ => throw new InvalidOperationException("Host services failed.") };
+        Assert.ThrowsAsync<InvalidOperationException>(() => DurableTaskTestHostFactory.StartAsync(registry => registry.AddOrchestratorFunc<string>("Noop", _ => "ok"), options));
+
+        using var rebind = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
+        Assert.DoesNotThrow(rebind.Start, "The upstream host's listener was left bound after a failed start.");
+        rebind.Stop();
+    }
 }

@@ -28,7 +28,7 @@ Discovery is opt-in and assembly-local. Concrete closed `ITaskOrchestrator` / `I
 
 When the host registers its own worker (for example a Durable Task Scheduler worker), call `Test.UseDurableTask()` once before the host is built (for example in the fixture's `OnConfiguration`). It removes only the `AddDurableTaskWorker` hosted service(s); other hosted services still run, and the host is never reset. `DurableTask()` throws with this guidance if the worker is still registered; `UseDurableTask(removeWorkers: false)` keeps it deliberately. The host's `DurableTaskClient` is not rerouted; pass `session.Client` explicitly. Each run/session owns its in-memory backend, so shared-fixture tests can reuse instance IDs without leakage.
 
-Real activities use a fresh async application scope per invocation. Orchestrators retain an application scope per instance through replay/continuation, released when the run or session is disposed. `.ConfigureHostServices(...)` configures the separate SDK host, not the application provider.
+Real activities use a fresh async application scope per invocation. Orchestrators retain an application scope per instance through replay/continuation, released when the run or session is disposed; a fresh orchestrator object is created per execution episode, as by the SDK worker. `.ConfigureHostServices(...)` configures the separate SDK host, not the application provider.
 
 ## Drive and assert
 

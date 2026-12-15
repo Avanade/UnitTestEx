@@ -136,25 +136,25 @@ public sealed class ClassBasedOrchestrationTest
             await using var run = await functions.DurableTask().ConfigureHostServices(ConfigureHost).ConfigureRegistry(Register).StartHostAsync();
             string id = await run.Client.ScheduleNewOrchestrationInstanceAsync("HostServiceFlow", "value");
             var state = await run.Client.WaitForInstanceCompletionAsync(id, getInputsAndOutputs: true).WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.That(state.ReadOutputAs<string>(), Is.EqualTo("host:value"), state.FailureDetails?.ToString());
+            Assert.That(state.ReadOutputAs<string>(), Is.EqualTo("host1:value"), state.FailureDetails?.ToString());
             return;
         }
 
         await using var host = await functions.StartDurableTaskTestHostAsync(Register, ConfigureHost);
         string instanceId = await host.Client.ScheduleNewOrchestrationInstanceAsync("HostServiceFlow", "value");
         var metadata = await host.Client.WaitForInstanceCompletionAsync(instanceId, getInputsAndOutputs: true).WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.That(metadata.ReadOutputAs<string>(), Is.EqualTo("host:value"), metadata.FailureDetails?.ToString());
+        Assert.That(metadata.ReadOutputAs<string>(), Is.EqualTo("host1:value"), metadata.FailureDetails?.ToString());
     }
 
     /// <summary>A service registered only in the SDK host's services.</summary>
     /// <param name="Prefix">The output prefix.</param>
     public sealed record HostOnlyService(string Prefix);
 
-    /// <summary>An activity depending on a service registered only in the SDK host's services.</summary>
-    private sealed class HostServiceActivity(HostOnlyService service) : TaskActivity<string, string>
+    /// <summary>An activity depending on a service, and a service collection, registered only in the SDK host's services.</summary>
+    private sealed class HostServiceActivity(HostOnlyService service, IEnumerable<HostOnlyService> all) : TaskActivity<string, string>
     {
         /// <inheritdoc/>
-        public override Task<string> RunAsync(TaskActivityContext context, string input) => Task.FromResult($"{service.Prefix}:{input}");
+        public override Task<string> RunAsync(TaskActivityContext context, string input) => Task.FromResult($"{service.Prefix}{all.Count()}:{input}");
     }
 
     /// <summary>Registers a typed child through both input and no-input parent builders.</summary>

@@ -57,7 +57,7 @@ public sealed class HostNeutralDurableTaskTest
             Assert.That(scopes.Count(probe => probe.Disposed), Is.EqualTo(2));
             var orchestration = scopes.Single(probe => !probe.Disposed);
             Assert.That(orchestration.Replays.Count, Is.GreaterThan(1));
-            Assert.That(orchestration.Replays.Distinct().Count(), Is.EqualTo(1));
+            Assert.That(orchestration.Replays.Distinct().Count(), Is.EqualTo(registered ? 1 : orchestration.Replays.Count), "The scope is retained across episodes; an unregistered orchestrator is created per episode, as by the SDK.");
             mock.Verify();
             run.Verify();
         }

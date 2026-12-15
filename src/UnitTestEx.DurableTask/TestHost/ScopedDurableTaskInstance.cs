@@ -7,6 +7,7 @@ internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
 {
     private readonly AsyncServiceScope _scope;
     private readonly IServiceProvider? _fallback;
+    private readonly List<object> _superseded = [];
     private bool _owned;
     private object? _instance;
     private int _disposed;
@@ -26,6 +27,17 @@ internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
         _owned = ownsInstance && !provider.Resolved.Contains(_instance);
     }
 
+    /// <summary>Replaces the task with a fresh instance from the same retained scope (as the SDK creates a new task per execution episode); an owned superseded instance is disposed with the scope.</summary>
+    internal void Renew(Func<IServiceProvider, object> factory, bool ownsInstance)
+    {
+        if (_owned && _instance is not null)
+            _superseded.Add(_instance);
+
+        _instance = null;
+        _owned = false;
+        Initialize(factory, ownsInstance);
+    }
+
     /// <summary>Gets the scoped task instance.</summary>
     internal object Instance => _instance ?? throw new InvalidOperationException("The scoped Durable Task instance could not be initialized.");
 
@@ -36,11 +48,16 @@ internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
             return;
         try
         {
-            if (_owned && _instance is IAsyncDisposable asyncDisposable)
-                await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+            if (_owned && _instance is not null)
+                _superseded.Add(_instance);
 
-            else if (_owned && _instance is IDisposable disposable)
-                disposable.Dispose();
+            foreach (object instance in _superseded)
+            {
+                if (instance is IAsyncDisposable asyncDisposable)
+                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                else if (instance is IDisposable disposable)
+                    disposable.Dispose();
+            }
         }
         finally { await _scope.DisposeAsync().ConfigureAwait(false); }
     }
@@ -61,12 +78,24 @@ internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
             if (fallback is not null && (serviceType == typeof(IServiceProviderIsService) || serviceType == typeof(IServiceProviderIsKeyedService)))
                 return this;
 
-            return Track(serviceType, inner.GetService(serviceType) ?? fallback?.GetService(serviceType));
+            return Track(serviceType, Fallback(serviceType, inner.GetService(serviceType), () => fallback?.GetService(serviceType)));
         }
+
+        /// <summary>Uses the fallback when the application provides no service, or only an empty <see cref="IEnumerable{T}"/> (which DI returns rather than <c>null</c> for unregistered collections).</summary>
+        private object? Fallback(Type serviceType, object? service, Func<object?> resolveFallback)
+        {
+            if (fallback is null || (service is not null && !(IsEnumerable(serviceType) && service is System.Collections.IEnumerable items && !items.GetEnumerator().MoveNext())))
+                return service;
+
+            return resolveFallback() ?? service;
+        }
+
+        /// <summary>Determines whether the service type is an <see cref="IEnumerable{T}"/>.</summary>
+        private static bool IsEnumerable(Type serviceType) => serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(IEnumerable<>);
 
         /// <inheritdoc/>
         public object? GetKeyedService(Type serviceType, object? serviceKey)
-            => Track(serviceType, Keyed(inner).GetKeyedService(serviceType, serviceKey) ?? (fallback as IKeyedServiceProvider)?.GetKeyedService(serviceType, serviceKey));
+            => Track(serviceType, Fallback(serviceType, Keyed(inner).GetKeyedService(serviceType, serviceKey), () => (fallback as IKeyedServiceProvider)?.GetKeyedService(serviceType, serviceKey)));
 
         /// <inheritdoc/>
         public object GetRequiredKeyedService(Type serviceType, object? serviceKey)
@@ -96,7 +125,7 @@ internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
                 return null;
 
             Resolved.Add(service);
-            if (serviceType.IsGenericType && serviceType.GetGenericTypeDefinition() == typeof(IEnumerable<>) && service is System.Collections.IEnumerable items)
+            if (IsEnumerable(serviceType) && service is System.Collections.IEnumerable items)
             {
                 foreach (object? item in items)
                 {

@@ -39,7 +39,8 @@ internal sealed class DurableTaskDiscovery
             if (activity && orchestration)
                 throw new NotSupportedException($"Discovered Durable Task type '{type.FullName}' cannot be both an activity and an orchestrator.");
 
-            string name = type.GetCustomAttribute<DurableTaskAttribute>()?.Name ?? type.Name;
+            string? attributeName = type.GetCustomAttribute<DurableTaskAttribute>()?.Name.Name;
+            string name = string.IsNullOrEmpty(attributeName) ? type.Name : attributeName;
             ArgumentException.ThrowIfNullOrWhiteSpace(name);
             if (activity)
                 AddActivity(name, new ClassDurableTaskActivity(type));
@@ -101,12 +102,14 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
     private readonly HashSet<ScopedDurableTaskInstance> _factoryInstances = [];
     private readonly HashSet<ScopedDurableTaskInstance> _activeInstances = [];
     private readonly List<Task> _pendingDisposals = [];
+    private bool _disposed;
 
     /// <summary>Creates and tracks an SDK-factory task in an application scope (with optional fallback services); a failed construction releases its scope immediately.</summary>
     internal ScopedDurableTaskInstance CreateInstance(Func<IServiceProvider, object> factory, bool ownsInstance = true, IServiceProvider? fallbackServices = null)
     {
         lock (_sync)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             var instance = new ScopedDurableTaskInstance(applicationServices, fallbackServices);
             _factoryInstances.Add(instance);
             try
@@ -126,13 +129,17 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
         }
     }
 
-    /// <summary>Marks an activity instance as executing so that run disposal leaves its release to the invocation itself.</summary>
-    internal void BeginInvocation(ScopedDurableTaskInstance instance)
+    /// <summary>Claims an activity instance for execution so that run disposal leaves its release to the invocation itself.</summary>
+    /// <returns><c>true</c> when claimed; <c>false</c> when run disposal has already taken ownership of (and is disposing) the instance, so it must not be executed.</returns>
+    internal bool BeginInvocation(ScopedDurableTaskInstance instance)
     {
         lock (_sync)
         {
-            if (_factoryInstances.Remove(instance))
-                _activeInstances.Add(instance);
+            if (!_factoryInstances.Remove(instance))
+                return false;
+
+            _activeInstances.Add(instance);
+            return true;
         }
     }
 
@@ -158,7 +165,7 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
         configure(configured);
         foreach (var (name, version, factory) in DurableTaskRegistryAdapter.GetVersionedRegistrations(configured, "ActivitiesByVersion", configured.GetActivities(), "activity"))
         {
-            bool owned = GetSdkRegistrationTarget(factory)?.GetType().GetField("activity", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is null;
+            bool owned = IsSdkTypeCreated(factory, "activity");
             if (version is null)
                 registry.AddActivity(name, provider => new RegistryDurableTaskActivity(factory, this, owned, provider));
             else
@@ -171,8 +178,7 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
             Func<IServiceProvider, ITaskOrchestrator> factory = type is not null ? provider => (ITaskOrchestrator)ActivatorUtilities.GetServiceOrCreateInstance(provider, type)
                 : GetSdkRegistrationTarget(sdkFactory) is null ? sdkFactory : UnadaptedSdkFactory(name, sdkFactory);
 
-            bool owned = GetSdkRegistrationTarget(sdkFactory)?.GetType().GetField("orchestrator", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is null;
-            var orchestrator = new RegistryDurableTaskOrchestrator(factory, this, owned);
+            var orchestrator = new RegistryDurableTaskOrchestrator(factory, this, IsSdkTypeCreated(sdkFactory, "orchestrator"));
             if (version is null)
                 registry.AddOrchestrator(name, () => orchestrator.Create());
             else
@@ -182,6 +188,11 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
         foreach (var item in configured.GetEntities())
             registry.AddEntity(item.Key, item.Value);
     }
+
+    /// <summary>Determines whether a registration creates its task from a type (SDK type registration), and so produces an instance nobody else owns.</summary>
+    /// <remarks>Instances returned by user factory delegates, and SDK instance registrations (captured in <paramref name="instanceField"/>), remain caller-owned and are never disposed by UnitTestEx; DI-owned instances are additionally excluded at resolution.</remarks>
+    private static bool IsSdkTypeCreated(Delegate factory, string instanceField)
+        => GetSdkRegistrationTarget(factory) is { } target && target.GetType().GetField(instanceField, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is null;
 
     /// <summary>Reads the SDK's default type registration without invoking its parameterless-only factory.</summary>
     /// <remarks>The SDK exposes factories, not registered types. Inspect only its own known factory/type captures; user factories remain untouched.</remarks>
@@ -279,6 +290,7 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
         Task[] pending;
         lock (_sync)
         {
+            _disposed = true;
             idle = [.. _factoryInstances];
             _factoryInstances.Clear();
             pending = [.. _pendingDisposals];

@@ -22,7 +22,7 @@ Select one registration path:
 - `.ConfigureRegistry(Application.RegisterTasks)` reuses the application's `Action<DurableTaskRegistry>`; `.ConfigureRegistryFromHost(workerName?)` replays the host's own `AddTasks(...)` registrations. Explicit entries override discovery. Custom factories remain application-owned registrations; the pinned SDK's default class factories are adapted for tester DI.
 - `.Orchestrator<TIn,TOut>(name, delegateOrInstance)` and `.Activity<TIn,TOut>(...)` provide explicit handlers. Caller-created instances/dependencies remain caller-owned.
 
-Select a discovered/registered root with `.Orchestrator<TIn,TOut>(name)` (or `.Orchestrator<TOut>(name)` without input). Use `.StartAsync(input)` then bounded waits/assertions. Real activity invocations own fresh async **application** scopes, including retries. Each orchestration instance retains its scope across replay/continuation until its run/session is disposed. Do not assume replay reconstructs the task.
+Select a discovered/registered root with `.Orchestrator<TIn,TOut>(name)` (or `.Orchestrator<TOut>(name)` without input). Use `.StartAsync(input)` then bounded waits/assertions. Real activity invocations own fresh async **application** scopes, including retries. Each orchestration instance retains its scope across replay/continuation until its run/session is disposed, but a fresh orchestrator object is created per execution episode (as by the SDK worker): never keep state in orchestrator fields.
 
 `.ConfigureHostServices(...)` configures the separate in-memory SDK host. It does not replace the tester application's services. Captured logging uses the tester's `ILoggerFactory`; orchestration code still needs replay-safe context logging.
 
