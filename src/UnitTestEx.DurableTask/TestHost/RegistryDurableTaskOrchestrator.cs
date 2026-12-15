@@ -30,7 +30,7 @@ internal sealed class RegistryDurableTaskOrchestrator(Func<IServiceProvider, ITa
     private ITaskOrchestrator GetInstance(string instanceId)
     {
         lock (_sync)
-            return lifetime.ResolveOrchestrator(() => ResolveInstance(instanceId));
+            return lifetime.ResolveWhileActive(() => ResolveInstance(instanceId));
     }
 
     /// <summary>Resolves or renews the task while both the adapter and the discovery run are locked.</summary>

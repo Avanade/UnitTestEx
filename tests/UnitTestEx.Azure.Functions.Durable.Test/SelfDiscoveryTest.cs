@@ -19,14 +19,21 @@ namespace UnitTestEx.Azure.Functions.Durable.Test;
 [TestFixture]
 public sealed class SelfDiscoveryTest
 {
-    /// <summary>Rejects late execution of both instance and static Functions orchestrations before resolving dependencies or invoking the method.</summary>
-    /// <param name="name">The discovered Functions orchestration name.</param>
-    [TestCase("ScopedDiscoveryChild")]
-    [TestCase("ConverterChild")]
-    public async Task DiscoveredFunctionsOrchestratorRejectsExecutionAfterDisposal(string name)
+    /// <summary>Rejects late execution of discovered Functions tasks before invoking the method or resolving its dependencies.</summary>
+    /// <param name="name">The discovered Functions task name.</param>
+    /// <param name="activity">Whether the task is an activity rather than an orchestration.</param>
+    [TestCase("ScopedDiscoveryChild", false)]
+    [TestCase("ConverterChild", false)]
+    [TestCase("DiscoveryValueTask", true)]
+    public async Task DiscoveredFunctionsTaskRejectsExecutionAfterDisposal(string name, bool activity)
     {
         const BindingFlags Internal = BindingFlags.Instance | BindingFlags.NonPublic;
-        using var services = new ServiceCollection().BuildServiceProvider();
+        int scopesUsed = 0;
+        using var services = new ServiceCollection().AddScoped(_ =>
+        {
+            scopesUsed++;
+            return new ScopedProbe(new ConcurrentBag<ProbeActivities>());
+        }).BuildServiceProvider();
         var core = typeof(DurableTaskTestHostFactory).Assembly;
         var discovery = Activator.CreateInstance(core.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.DurableTaskDiscovery", true)!)!;
         var functions = typeof(SelfDiscoveryTest).Assembly;
@@ -37,6 +44,14 @@ public sealed class SelfDiscoveryTest
         var run = (IAsyncDisposable)Activator.CreateInstance(core.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.DurableTaskDiscoveryRun", true)!, [services])!;
         try { run.GetType().GetMethod("Register", Internal)!.Invoke(run, [registry, discovery]); }
         finally { await run.DisposeAsync(); }
+
+        if (activity)
+        {
+            var adapter = registry.GetActivities().Single(item => item.Key.Name == name).Value(services);
+            Assert.ThrowsAsync<ObjectDisposedException>(async () => await adapter.RunAsync(null!, "late"));
+            Assert.That(scopesUsed, Is.Zero);
+            return;
+        }
 
         var orchestrator = registry.GetOrchestrators().Single(item => item.Key.Name == name).Value(services);
         var context = new Moq.Mock<TaskOrchestrationContext>();

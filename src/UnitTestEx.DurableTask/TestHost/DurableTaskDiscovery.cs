@@ -104,8 +104,8 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
     private readonly List<Task> _pendingDisposals = [];
     private bool _disposed;
 
-    /// <summary>Resolves an orchestrator for a new episode only while the discovery run is accepting work.</summary>
-    internal T ResolveOrchestrator<T>(Func<T> resolve)
+    /// <summary>Resolves a task or creates its invocation scope only while the discovery run is accepting work.</summary>
+    internal T ResolveWhileActive<T>(Func<T> resolve)
     {
         lock (_sync)
         {

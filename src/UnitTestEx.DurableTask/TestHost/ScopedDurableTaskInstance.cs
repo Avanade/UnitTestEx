@@ -7,7 +7,7 @@ internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
 {
     private readonly AsyncServiceScope _scope;
     private readonly IServiceProvider? _fallback;
-    private readonly List<object> _superseded = [];
+    private List<object>? _superseded;
     private bool _owned;
     private object? _instance;
     private int _disposed;
@@ -27,11 +27,10 @@ internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
         _owned = ownsInstance && !provider.Resolved.Contains(_instance);
     }
 
-    /// <summary>Replaces the task with a fresh instance from the same retained scope (as the SDK creates a new task per execution episode); an owned superseded instance is disposed with the scope.</summary>
+    /// <summary>Replaces the task with a fresh instance from the retained scope; only owned tasks that need disposal are kept until teardown.</summary>
     internal void Renew(Func<IServiceProvider, object> factory, bool ownsInstance)
     {
-        if (_owned && _instance is not null)
-            _superseded.Add(_instance);
+        RetainForDisposal();
 
         _instance = null;
         _owned = false;
@@ -41,17 +40,28 @@ internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
     /// <summary>Gets the scoped task instance.</summary>
     internal object Instance => _instance ?? throw new InvalidOperationException("The scoped Durable Task instance could not be initialized.");
 
+    /// <summary>Retains the current task only if this wrapper owns its disposal.</summary>
+    private void RetainForDisposal()
+    {
+        if (_owned && _instance is IDisposable or IAsyncDisposable)
+            (_superseded ??= []).Add(_instance);
+    }
+
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
         List<Exception>? errors = null;
-        if (_owned && _instance is not null)
-            _superseded.Add(_instance);
+        RetainForDisposal();
+        var superseded = _superseded;
+        _superseded = null;
+        _instance = null;
 
-        foreach (object instance in Enumerable.Reverse(_superseded))
+        for (int index = (superseded?.Count ?? 0) - 1; index >= 0; index--)
         {
+            object instance = superseded![index];
+            superseded.RemoveAt(index);
             try
             {
                 if (instance is IAsyncDisposable asyncDisposable)

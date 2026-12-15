@@ -91,7 +91,7 @@ Caller-created task instances supplied to typed fluent overloads remain caller-o
 
 `DurableTaskTestHostFactory.StartAsync(...)` validates the registry callback against a scratch registry before starting the upstream host, so keep that callback registration-only. The SDK invokes `DurableTaskTestHostOptions.ConfigureServices` on its actual worker service collection, with no dry run. The pinned SDK binds its listener before configuring and starting its worker; if either step throws, it does not return a host handle for cleanup.
 
-Dispose runs before the tester. A directly started SDK host owns its adapted scopes and must also be disposed before the tester; an activity scheduled after its run has been disposed is rejected rather than executed.
+Dispose runs before the tester. A directly started SDK host owns its adapted scopes and must also be disposed before the tester. Once task cleanup begins, new discovered and registry-backed activity invocations are rejected; an invocation already admitted still releases its own scope. Replaced orchestrator objects created by the tester are retained until teardown only if they need disposal.
 
 All UnitTestEx-started hosts bind an OS-assigned free port. When using Microsoft's `DurableTaskTestHost` directly, start it with `DurableTaskTestHostFactory.StartAsync(configure, options)` instead of `DurableTaskTestHost.StartAsync(...)`: without an explicit port the upstream host binds a random, unchecked port that intermittently fails with "address already in use" when many hosts start in parallel. An explicit `options.Port` is used as-is.
 

@@ -197,7 +197,7 @@ public sealed class ActivityOwnershipTest
         Assert.That(executions, Is.EqualTo(replay ? 1 : 0));
     }
 
-    /// <summary>Attempts every owned task and disposes its application scope before returning a disposal error.</summary>
+    /// <summary>Retains only disposable retired tasks and releases all retained tasks and the scope even when disposal throws.</summary>
     [Test]
     public async Task DisposalFailureDoesNotSkipOtherInstancesOrScope()
     {
@@ -209,7 +209,7 @@ public sealed class ActivityOwnershipTest
             var instance = Activator.CreateInstance(instanceType, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, [services, null], null)!;
             var superseded = new DisposalProbeTask();
             var current = new DisposalProbeTask(throwOnDispose: true);
-            var taskInstances = new Queue<DisposalProbeTask>([superseded, current]);
+            var taskInstances = new Queue<object>([new object(), superseded, current]);
             ScopeDisposalProbe? scopeProbe = null;
             Func<IServiceProvider, object> factory = provider =>
             {
@@ -217,10 +217,17 @@ public sealed class ActivityOwnershipTest
                 return taskInstances.Dequeue();
             };
             instanceType.GetMethod("Initialize", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(instance, [factory, true]);
-            instanceType.GetMethod("Renew", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(instance, [factory, true]);
+            var renew = instanceType.GetMethod("Renew", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            renew.Invoke(instance, [factory, true]);
+            renew.Invoke(instance, [factory, true]);
+            var retained = instanceType.GetField("_superseded", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var beforeDisposal = ((System.Collections.IEnumerable)retained.GetValue(instance)!).Cast<object>().ToArray();
 
             var error = Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await ((ValueTask)instanceType.GetMethod("DisposeAsync")!.Invoke(instance, null)!).AsTask());
+            Assert.That(beforeDisposal, Is.EqualTo(new[] { superseded }));
+            Assert.That(retained.GetValue(instance), Is.Null);
+            Assert.That(instanceType.GetField("_instance", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance), Is.Null);
             Assert.That(error!.Message, Is.EqualTo("Task disposal failed."));
             Assert.That(current.Disposed, Is.True);
             Assert.That(superseded.Disposed, Is.True, "Cleanup must continue after the current instance throws.");
