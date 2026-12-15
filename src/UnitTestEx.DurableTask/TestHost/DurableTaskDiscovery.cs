@@ -100,7 +100,6 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
     private readonly object _sync = new();
     private DataConverter? _converter;
     private readonly HashSet<ScopedDurableTaskInstance> _factoryInstances = [];
-    private readonly HashSet<ScopedDurableTaskInstance> _activeInstances = [];
     private readonly List<Task> _pendingDisposals = [];
     private bool _disposed;
 
@@ -148,7 +147,6 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
             if (!_factoryInstances.Remove(instance))
                 return false;
 
-            _activeInstances.Add(instance);
             return true;
         }
     }
@@ -156,15 +154,7 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
     /// <summary>Releases an activity instance immediately after its invocation.</summary>
     internal async ValueTask ReleaseInstanceAsync(ScopedDurableTaskInstance instance)
     {
-        try { await instance.DisposeAsync().ConfigureAwait(false); }
-        finally
-        {
-            lock (_sync)
-            {
-                _factoryInstances.Remove(instance);
-                _activeInstances.Remove(instance);
-            }
-        }
+        await instance.DisposeAsync().ConfigureAwait(false);
     }
 
     /// <summary>Reuses an application's SDK registry callback while binding all factories to tester scopes.</summary>
@@ -299,6 +289,7 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
         List<Exception>? errors = null;
         ScopedDurableTaskInstance[] idle;
         Task[] pending;
+        (object? Instance, AsyncServiceScope Scope, bool Owned)[] discovered;
         lock (_sync)
         {
             _disposed = true;
@@ -306,6 +297,8 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
             _factoryInstances.Clear();
             pending = [.. _pendingDisposals];
             _pendingDisposals.Clear();
+            discovered = [.. _instances.Values.Reverse()];
+            _instances.Clear();
         }
 
         foreach (var task in pending)
@@ -320,7 +313,7 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
             catch (Exception error) { (errors ??= []).Add(error); }
         }
 
-        foreach (var item in _instances.Values.Reverse())
+        foreach (var item in discovered)
         {
             try
             {
