@@ -26,4 +26,15 @@ public sealed class DurableTaskTestHostFactoryTest
                 await start.Result.DisposeAsync();
         }
     }
+
+    /// <summary>A failing registry configuration fails before the upstream host (and its listener) is started.</summary>
+    [Test]
+    public void RegistryFailureDoesNotStartHost()
+    {
+        bool started = false;
+        var options = new DurableTaskTestHostOptions { ConfigureServices = _ => started = true };
+
+        Assert.ThrowsAsync<ArgumentException>(() => DurableTaskTestHostFactory.StartAsync(registry => registry.AddActivityFunc("Duplicate", _ => { }).AddActivityFunc("Duplicate", _ => { }), options));
+        Assert.That(started, Is.False, "The upstream host must not be started when its registry configuration fails.");
+    }
 }

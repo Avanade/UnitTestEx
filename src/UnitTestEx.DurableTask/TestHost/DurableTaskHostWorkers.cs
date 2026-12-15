@@ -120,31 +120,27 @@ internal static class DurableTaskHostWorkers
         return names;
     }
 
-    /// <summary>Applies the application host's named worker task registrations to the registry using the public options configuration services.</summary>
+    /// <summary>Applies the application host's named worker task registrations to the registry using the standard options pipeline (named configure, post-configure and validation), as the worker itself resolves them.</summary>
     internal static void ApplyHostRegistry(IServiceProvider services, string? workerName, DurableTaskRegistry registry)
     {
         string name = workerName ?? Options.DefaultName;
-        int applied = 0;
-        foreach (var configure in services.GetServices<IConfigureOptions<DurableTaskRegistry>>())
-        {
-            if (configure is ConfigureNamedOptions<DurableTaskRegistry> scoped && scoped.Name is not null && scoped.Name != name)
-                continue;
+        int before = CountRegistrations(registry);
+        new TargetRegistryOptionsFactory(registry, services.GetServices<IConfigureOptions<DurableTaskRegistry>>(), services.GetServices<IPostConfigureOptions<DurableTaskRegistry>>(),
+            services.GetServices<IValidateOptions<DurableTaskRegistry>>()).Create(name);
 
-            if (configure is IConfigureNamedOptions<DurableTaskRegistry> named)
-                named.Configure(name, registry);
-            else if (name == Options.DefaultName)
-                configure.Configure(registry);
-            else
-                continue;
-
-            applied++;
-        }
-
-        foreach (var post in services.GetServices<IPostConfigureOptions<DurableTaskRegistry>>())
-            post.PostConfigure(name, registry);
-
-        if (applied == 0)
+        if (CountRegistrations(registry) == before)
             throw new InvalidOperationException($"The tester's host has no Durable Task registry configuration for worker '{(name.Length == 0 ? "<default>" : name)}'; register tasks with 'AddDurableTaskWorker(...).AddTasks(...)' or use ConfigureRegistry(...).");
+    }
+
+    /// <summary>Counts the registry's orchestrator, activity and entity registrations.</summary>
+    private static int CountRegistrations(DurableTaskRegistry registry) => registry.GetOrchestrators().Count() + registry.GetActivities().Count() + registry.GetEntities().Count();
+
+    /// <summary>Runs the standard options pipeline against an existing registry rather than a new instance.</summary>
+    private sealed class TargetRegistryOptionsFactory(DurableTaskRegistry target, IEnumerable<IConfigureOptions<DurableTaskRegistry>> setups, IEnumerable<IPostConfigureOptions<DurableTaskRegistry>> postConfigures,
+        IEnumerable<IValidateOptions<DurableTaskRegistry>> validations) : OptionsFactory<DurableTaskRegistry>(setups, postConfigures, validations)
+    {
+        /// <inheritdoc/>
+        protected override DurableTaskRegistry CreateInstance(string name) => target;
     }
 }
 

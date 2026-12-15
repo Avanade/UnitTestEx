@@ -79,6 +79,8 @@ The host's registered `DurableTaskClient` is **not** rerouted: it still targets 
 
 Each `StartAsync()` run and each `StartHostAsync()` session owns its own in-memory backend, disposed with it; the backend is never shared through the tester. Tests sharing one tester (and host) may therefore reuse instance IDs and run in parallel without seeing each other's instances, and no host reset is involved. Shared application state (databases, singletons) remains shared, as for any shared fixture.
 
+Captured logging is the exception: as for all non-HTTP UnitTestEx testers, log messages are buffered per tester and drained by whichever run writes its result next. Runs executing concurrently on one shared tester (parallel tests, or a run still executing when the next test starts) can therefore show each other's log messages. Instances and results stay isolated; for attributable logs, avoid overlapping runs on the same tester.
+
 ## DI, logging and lifetime
 
 Real tasks resolve services from **the tester's application provider**, including its configured replacements. Each activity invocation/retry owns a fresh async application scope. Each orchestration instance retains its application scope and task instance across replay/continuation until the owning run/session is disposed. Different instance IDs get separate scopes. SDK-factory-created unregistered task objects are disposed explicitly; DI-owned objects remain provider-owned.

@@ -14,13 +14,15 @@ public static class DurableTaskTestHostFactory
     private const int MaxAttempts = 5;
 
     /// <summary>Starts the upstream host, assigning a free port and retrying the residual port race when no port is specified.</summary>
-    /// <param name="configure">The SDK registry configuration.</param>
+    /// <param name="configure">The SDK registry configuration. It is first invoked against a scratch registry to validate it before anything is started (so keep it a pure registration callback), as the upstream host starts its listener before configuring the registry and does not stop it when configuration fails.</param>
     /// <param name="options">The optional host options. When <see cref="DurableTaskTestHostOptions.Port"/> is set it is used as-is without retry; otherwise a free port is assigned to these options for each attempt.</param>
     /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
     /// <returns>The started host; the caller owns its lifetime.</returns>
     public static async Task<DurableTaskTestHost> StartAsync(Action<DurableTaskRegistry> configure, DurableTaskTestHostOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(configure);
+        configure(new DurableTaskRegistry());
+
         options ??= new DurableTaskTestHostOptions();
         if (options.Port.HasValue)
             return await DurableTaskTestHost.StartAsync(configure, options, cancellationToken).ConfigureAwait(false);

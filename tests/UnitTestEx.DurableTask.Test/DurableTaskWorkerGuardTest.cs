@@ -1,5 +1,7 @@
+using Microsoft.DurableTask;
 using Microsoft.DurableTask.Worker;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Hosting;
 using NUnit.Framework;
 using UnitTestEx.AspNetCore;
@@ -106,6 +108,24 @@ public sealed class DurableTaskWorkerGuardTest
         Assert.ThrowsAsync<InvalidOperationException>(() => builder.StartHostAsync());
         Assert.ThrowsAsync<ArgumentException>(() => test.StartDurableTaskTestHostAsync(registry => registry.AddActivityFunc("Duplicate", _ => { }).AddActivityFunc("Duplicate", _ => { }), _ => started = true));
         Assert.That(started, Is.False, "The in-memory host must not be started when its registry configuration fails.");
+    }
+
+    /// <summary>Host registry replay follows the standard named options pipeline: dependency-configured registrations apply only to their worker name, validation runs, and a name without registrations fails.</summary>
+    [Test]
+    public async Task HostRegistryUsesNamedOptionsPipeline()
+    {
+        using var test = GenericTester.Create<DurableEntryPoint>().ConfigureServices(services => services.AddOptions<DurableTaskRegistry>("orders")
+            .Configure<IServiceProvider>((registry, _) => registry.AddOrchestratorFunc<string, string>("NamedFlow", (context, input) => $"named:{input}")));
+
+        var ex = Assert.ThrowsAsync<InvalidOperationException>(() => test.DurableTask().ConfigureRegistryFromHost("billing").StartHostAsync());
+        Assert.That(ex!.Message, Does.Contain("'billing'"));
+
+        await using (var run = await test.DurableTask().ConfigureRegistryFromHost("orders").Orchestrator<string, string>("NamedFlow").StartAsync("x"))
+            await run.WaitForCompletionAsync(assert: result => result.AssertCompleted().AssertOutput("named:x"));
+
+        test.ConfigureServices(services => services.AddOptions<DurableTaskRegistry>("orders").Validate(_ => false, "Invalid orders registry."));
+        var invalid = Assert.ThrowsAsync<OptionsValidationException>(() => test.DurableTask().ConfigureRegistryFromHost("orders").StartHostAsync());
+        Assert.That(invalid!.Message, Does.Contain("Invalid orders registry."));
     }
 
     /// <summary>All named workers are removed while unrelated hosted services remain.</summary>
