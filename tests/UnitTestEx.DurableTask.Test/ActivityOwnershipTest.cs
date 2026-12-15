@@ -57,11 +57,14 @@ public sealed class ActivityOwnershipTest
         await tester.EventuallyAsync(_ => Task.FromResult(probes.ToArray().All(probe => probe.Disposed)), disposed => disposed, TimeSpan.FromSeconds(5));
     }
 
-    /// <summary>Treats tasks resolved through a DI collection as provider-owned rather than disposing them again.</summary>
+    /// <summary>Treats tasks resolved through a DI collection (directly, or via a resolved <see cref="IServiceProvider"/>) as provider-owned rather than disposing them again.</summary>
     /// <param name="singleton">Whether the application registers the task as a singleton rather than scoped.</param>
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task CollectionResolvedActivityRemainsProviderOwned(bool singleton)
+    /// <param name="viaServiceProvider">Whether the factory resolves through <c>GetRequiredService&lt;IServiceProvider&gt;()</c>.</param>
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    public async Task CollectionResolvedActivityRemainsProviderOwned(bool singleton, bool viaServiceProvider)
     {
         var activities = new List<CountingActivity>();
         using var tester = GenericTester.Create<DurableEntryPoint>();
@@ -77,7 +80,7 @@ public sealed class ActivityOwnershipTest
         await using (var run = await tester.DurableTask().ConfigureRegistry(registry =>
         {
             registry.AddOrchestratorFunc<string, string>("CollectedFlow", (context, input) => context.CallActivityAsync<string>("Collected", input));
-            registry.AddActivity("Collected", provider => provider.GetServices<ITaskActivity>().Single());
+            registry.AddActivity("Collected", provider => (viaServiceProvider ? provider.GetRequiredService<IServiceProvider>() : provider).GetServices<ITaskActivity>().Single());
         }).Orchestrator<string, string>("CollectedFlow").StartAsync("value"))
             await run.WaitForCompletionAsync(assert: result => result.AssertCompleted().AssertOutput("value"));
 

@@ -129,8 +129,15 @@ namespace UnitTestEx.Abstractions
                 configureService(services);
             }
 
+            ServiceDescriptors = [.. services];
             IsHostInstantiated = true;
         }
+
+        /// <summary>
+        /// Gets the final service registrations captured when the underlying host was most recently instantiated.
+        /// </summary>
+        /// <remarks>Enables inspection of what was registered (for example a hosted service) without resolving it.</remarks>
+        internal IReadOnlyList<ServiceDescriptor>? ServiceDescriptors { get; private set; }
 
         #region CreateHttpRequest
 

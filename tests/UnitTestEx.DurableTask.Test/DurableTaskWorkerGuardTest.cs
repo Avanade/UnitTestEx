@@ -1,3 +1,4 @@
+using Microsoft.DurableTask.Worker;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NUnit.Framework;
@@ -68,6 +69,28 @@ public sealed class DurableTaskWorkerGuardTest
 
         var ex = Assert.ThrowsAsync<InvalidOperationException>(() => builder.StartAsync(new FlowInput("work", TimeSpan.FromMilliseconds(50))));
         Assert.That(ex!.Message, Does.Contain("UseDurableTask()"));
+    }
+
+    /// <summary>Worker options without an actual worker hosted service (options-only, or the worker descriptor already removed by the application) are not treated as an unmanaged worker.</summary>
+    /// <param name="registerWorker">Whether to register (and then remove) a real worker rather than only configuring its options.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void WorkerOptionsWithoutHostedServicePass(bool registerWorker)
+    {
+        using var test = GenericTester.Create<DurableEntryPoint>().ConfigureServices(services =>
+        {
+            if (registerWorker)
+            {
+                services.AddDurableTaskWorker();
+                foreach (var descriptor in services.Where(d => d.ServiceType == typeof(IHostedService)).ToList())
+                    services.Remove(descriptor);
+            }
+            else
+                services.Configure<DurableTaskWorkerOptions>(_ => { });
+        });
+
+        Assert.That(test.DurableTask(), Is.Not.Null);
+        Assert.DoesNotThrowAsync(async () => await (await test.StartDurableTaskTestHostAsync(WorkerHostRegistration.RegisterTasks)).DisposeAsync());
     }
 
     /// <summary>All named workers are removed while unrelated hosted services remain.</summary>

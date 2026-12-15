@@ -47,7 +47,8 @@ internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
         internal HashSet<object> Resolved { get; } = new(ReferenceEqualityComparer.Instance);
 
         /// <inheritdoc/>
-        public object? GetService(Type serviceType) => Track(serviceType, inner.GetService(serviceType));
+        /// <remarks>Returns this tracking provider for <see cref="IServiceProvider"/>/<see cref="IKeyedServiceProvider"/> so that resolutions made through it remain tracked.</remarks>
+        public object? GetService(Type serviceType) => serviceType == typeof(IServiceProvider) || serviceType == typeof(IKeyedServiceProvider) ? this : Track(serviceType, inner.GetService(serviceType));
 
         /// <inheritdoc/>
         public object? GetKeyedService(Type serviceType, object? serviceKey)

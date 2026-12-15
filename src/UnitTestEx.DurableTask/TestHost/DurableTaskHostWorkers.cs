@@ -78,7 +78,8 @@ internal static class DurableTaskHostWorkers
             throw new InvalidOperationException($"UseDurableTask() was already applied with removeWorkers: {existing.RemoveWorkers.ToString().ToLowerInvariant()}; a conflicting repeated call is not supported.");
     }
 
-    /// <summary>Fails when the application host registers a real Durable Task worker that was neither removed nor acknowledged via 'UseDurableTask()'.</summary>
+    /// <summary>Fails when the application host registers a real Durable Task worker hosted service that was neither removed nor acknowledged via 'UseDurableTask()'.</summary>
+    /// <remarks>Detection uses the final service descriptors captured when the host was built (not resolving hosted services); worker option names are used for diagnostics only.</remarks>
     internal static void EnsureNoUnmanagedWorker(TesterBase tester)
     {
         var services = tester.Services;
@@ -86,10 +87,15 @@ internal static class DurableTaskHostWorkers
             return;
 
         var names = GetWorkerNames(services);
-        if (names.Count == 0)
+        bool hasWorker = tester.ServiceDescriptors is { } descriptors && _workerFactoryMethod.Value is { } factory
+            ? descriptors.Any(d => d.ServiceType == typeof(IHostedService) && !d.IsKeyedService && d.ImplementationFactory?.Method == factory)
+            : names.Count > 0;
+
+        if (!hasWorker)
             return;
 
-        throw new InvalidOperationException($"The tester's host registers a Durable Task worker ({string.Join(", ", names.Select(n => $"'{(n.Length == 0 ? "<default>" : n)}'"))}) which may connect to a real backend. "
+        string described = names.Count == 0 ? string.Empty : $" ({string.Join(", ", names.Select(n => $"'{(n.Length == 0 ? "<default>" : n)}'"))})";
+        throw new InvalidOperationException($"The tester's host registers a Durable Task worker{described} which may connect to a real backend. "
             + "Invoke 'UseDurableTask()' during the fixture's one-time set-up (before the host is built) to remove the worker hosted service(s) only; or 'UseDurableTask(removeWorkers: false)' to explicitly keep them.");
     }
 
