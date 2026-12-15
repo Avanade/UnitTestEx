@@ -46,20 +46,29 @@ internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
-        try
-        {
-            if (_owned && _instance is not null)
-                _superseded.Add(_instance);
+        List<Exception>? errors = null;
+        if (_owned && _instance is not null)
+            _superseded.Add(_instance);
 
-            foreach (object instance in _superseded)
+        foreach (object instance in Enumerable.Reverse(_superseded))
+        {
+            try
             {
                 if (instance is IAsyncDisposable asyncDisposable)
                     await asyncDisposable.DisposeAsync().ConfigureAwait(false);
                 else if (instance is IDisposable disposable)
                     disposable.Dispose();
             }
+            catch (Exception error) { (errors ??= []).Add(error); }
         }
-        finally { await _scope.DisposeAsync().ConfigureAwait(false); }
+
+        try { await _scope.DisposeAsync().ConfigureAwait(false); }
+        catch (Exception error) { (errors ??= []).Add(error); }
+
+        if (errors?.Count == 1)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        else if (errors is not null)
+            throw new AggregateException("Disposing Durable Task instances or their application scope failed.", errors);
     }
 
     /// <summary>Tracks provider-owned instances (including collection elements and keyed services) without resolving a service twice; services the application does not provide resolve from the optional fallback.</summary>
@@ -84,10 +93,18 @@ internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
         /// <summary>Uses the fallback when the application provides no service, or only an empty <see cref="IEnumerable{T}"/> (which DI returns rather than <c>null</c> for unregistered collections).</summary>
         private object? Fallback(Type serviceType, object? service, Func<object?> resolveFallback)
         {
-            if (fallback is null || (service is not null && !(IsEnumerable(serviceType) && service is System.Collections.IEnumerable items && !items.GetEnumerator().MoveNext())))
+            if (fallback is null || (service is not null && !(IsEnumerable(serviceType) && service is System.Collections.IEnumerable items && IsEmpty(items))))
                 return service;
 
             return resolveFallback() ?? service;
+        }
+
+        /// <summary>Determines whether an enumerable has no items and disposes its enumerator even if moving it throws.</summary>
+        private static bool IsEmpty(System.Collections.IEnumerable items)
+        {
+            var enumerator = items.GetEnumerator();
+            try { return !enumerator.MoveNext(); }
+            finally { (enumerator as IDisposable)?.Dispose(); }
         }
 
         /// <summary>Determines whether the service type is an <see cref="IEnumerable{T}"/>.</summary>

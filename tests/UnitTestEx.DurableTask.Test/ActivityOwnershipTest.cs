@@ -162,9 +162,58 @@ public sealed class ActivityOwnershipTest
         Assert.That(activity.Runs, Is.Zero);
     }
 
+    /// <summary>Attempts every owned task and disposes its application scope before returning a disposal error.</summary>
+    [Test]
+    public async Task DisposalFailureDoesNotSkipOtherInstancesOrScope()
+    {
+        var services = new ServiceCollection().AddScoped<ScopeDisposalProbe>().BuildServiceProvider();
+        await using (services)
+        {
+            var assembly = typeof(DurableTaskTestHostFactory).Assembly;
+            Type instanceType = assembly.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.ScopedDurableTaskInstance", true)!;
+            var instance = Activator.CreateInstance(instanceType, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, [services, null], null)!;
+            var taskInstances = new Queue<DisposalProbeTask>([new DisposalProbeTask(throwOnDispose: true), new DisposalProbeTask()]);
+            ScopeDisposalProbe? scopeProbe = null;
+            Func<IServiceProvider, object> factory = provider =>
+            {
+                scopeProbe = provider.GetRequiredService<ScopeDisposalProbe>();
+                return taskInstances.Dequeue();
+            };
+            instanceType.GetMethod("Initialize", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(instance, [factory, true]);
+            instanceType.GetMethod("Renew", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(instance, [factory, true]);
+
+            var error = Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await ((ValueTask)instanceType.GetMethod("DisposeAsync")!.Invoke(instance, null)!).AsTask());
+            Assert.That(error!.Message, Is.EqualTo("Task disposal failed."));
+            Assert.That(taskInstances, Is.Empty);
+            Assert.That(scopeProbe!.Disposed, Is.True);
+        }
+    }
+
     /// <summary>Holds a caller-created activity, so a factory returning it resolves only the holder.</summary>
     /// <param name="Activity">The held activity.</param>
     private sealed record ActivityHolder(CountingActivity Activity);
+
+    /// <summary>Records disposal of a dependency owned by the task's application scope.</summary>
+    private sealed class ScopeDisposalProbe : IDisposable
+    {
+        /// <summary>Gets whether the application scope disposed this instance.</summary>
+        public bool Disposed { get; private set; }
+
+        /// <inheritdoc/>
+        public void Dispose() => Disposed = true;
+    }
+
+    /// <summary>Throws on disposal when configured, allowing cleanup continuation to be asserted.</summary>
+    private sealed class DisposalProbeTask(bool throwOnDispose = false) : IDisposable
+    {
+        /// <inheritdoc/>
+        public void Dispose()
+        {
+            if (throwOnDispose)
+                throw new InvalidOperationException("Task disposal failed.");
+        }
+    }
 
     /// <summary>Counts creation and disposal while returning how many times this instance has run, which is 1 only when each episode is fresh.</summary>
     private sealed class EpisodeOrchestrator : TaskOrchestrator<string, int>, IDisposable

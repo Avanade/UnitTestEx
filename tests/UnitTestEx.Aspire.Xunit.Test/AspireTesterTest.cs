@@ -335,7 +335,15 @@ namespace UnitTestEx.Aspire.Xunit.Test
 
             await tester.WaitForResourceAsync("api");
 
-            var ex = Assert.Throws<XunitException>(() => tester.Http("api").Run(HttpMethod.Get, "Person/test/log/error"));
+            using (var client = ((IHttpClientSource)tester).CreateHttpClient("api"))
+            {
+                using var response = await client.GetAsync("Person/test/log/error");
+                response.EnsureSuccessStatusCode();
+            }
+
+            await Task.Delay(300); // Allow the forwarded resource log line to arrive before the final checkpoint drains it.
+
+            var ex = Assert.Throws<XunitException>(() => tester.Checkpoint("Final log check."));
             Assert.Contains("Simulated error log entry.", ex.Message);
         }
 
