@@ -2,6 +2,8 @@
 
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
+using Aspire.Hosting.Eventing;
+using Aspire.Hosting.Lifecycle;
 using Aspire.Hosting.Testing;
 using Azure.Messaging.EventGrid;
 using Microsoft.Extensions.DependencyInjection;
@@ -201,6 +203,13 @@ namespace UnitTestEx.Aspire
                 configure(builder);
             }
 
+            // The testing builder runs the AppHost's own entry point on a separate thread, which calls its own Run()/StartAsync() as soon as Build() returns - starting every resource
+            // regardless of (and concurrently with) any BeforeStartActions below; the StartAsync further below merely awaits that entry point-driven start. Gate that start as the very first
+            // eventing subscriber (Aspire subscribes these before publishing BeforeStartEvent, invoking lifecycle hooks or starting the host) until the BeforeStartActions have completed.
+            var startGate = BeforeStartActions.Count == 0 ? null : new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (startGate is not null)
+                builder.Services.Insert(0, ServiceDescriptor.Singleton<IDistributedApplicationEventingSubscriber>(new BeforeStartGate(startGate.Task)));
+
             OnHostStartUp();
 
             var app = await builder.BuildAsync().ConfigureAwait(false);
@@ -214,6 +223,7 @@ namespace UnitTestEx.Aspire
                     await beforeStart(app).ConfigureAwait(false);
                 }
 
+                startGate?.TrySetResult();
                 await app.StartAsync().ConfigureAwait(false);
 
                 // Give any queued AfterStartActions (see AspireTesterBase{TAppHost, TSelf}.AfterStart) the chance to act now every resource has been kicked off (e.g. waiting for one or
@@ -225,6 +235,7 @@ namespace UnitTestEx.Aspire
             }
             catch (Exception ex)
             {
+                startGate?.TrySetCanceled();
                 ReportApplicationFailure(app, $"AppHost startup failed: {ex.GetType().Name}: {ex.Message}");
                 try
                 {
@@ -715,6 +726,16 @@ namespace UnitTestEx.Aspire
         /// <see cref="Http{TResponse}(string, string?)"/> which bind the resource name for you.</remarks>
         HttpClient IHttpClientSource.CreateHttpClient(string? name) =>
             GetDistributedApplicationAsync().GetAwaiter().GetResult().CreateHttpClient(name ?? throw new ArgumentNullException(nameof(name)));
+
+        /// <summary>
+        /// Holds the AppHost's start-up (whether driven by its own entry point or by this tester) until the queued before-start callbacks have completed.
+        /// </summary>
+        /// <param name="gate">The gate that completes once the before-start callbacks have run, or is cancelled when they fail.</param>
+        private sealed class BeforeStartGate(Task gate) : IDistributedApplicationEventingSubscriber
+        {
+            /// <inheritdoc/>
+            public Task SubscribeAsync(IDistributedApplicationEventing eventing, DistributedApplicationExecutionContext executionContext, CancellationToken cancellationToken) => gate.WaitAsync(cancellationToken);
+        }
 
         /// <summary>
         /// An <see cref="ILoggerProvider"/> that captures each resource's own forwarded logging (see <c>EnableResourceLogging</c>) - logged by the AppHost under a

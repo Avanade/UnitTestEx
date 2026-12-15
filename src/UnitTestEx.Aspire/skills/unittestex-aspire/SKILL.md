@@ -34,7 +34,7 @@ Use bounded readiness/polling against actual resource conditions, not arbitrary 
 ## Lifecycle and isolation
 
 - Use `await using` for a per-test tester. `WithAspireTester<TAppHost>` shares a tester for the framework fixture lifetime; arrange asynchronous fixture teardown to await its disposal.
-- Configure before the first operation starts the host. `BeforeStart` callbacks run after build but before start; `AfterStart` callbacks run after resources have been started, not necessarily become healthy.
+- Configure before the first operation starts the host. `BeforeStart` callbacks run after build and complete before any resource starts (the AppHost entry point's own `Run()`/`StartAsync()` is gated until they finish), so use them for database migrations or messaging-entity resets; `AfterStart` callbacks run after resources have been started, not necessarily become healthy. AppHost code after `Build()` still runs under a test, concurrently with `AfterStart`; do not depend on its ordering.
 - Inside either callback use its supplied `DistributedApplication`. Do not await the tester's own `GetDistributedApplicationAsync()` or instance readiness methods: startup is already in progress and can deadlock.
 - Before start, use `AspireTesterBase.GetConnectionStringAsync(app, name)` for model connection strings; Aspire testing endpoint/client APIs require startup.
 - Shared fixtures retain external state and captured logs. Reset application/backend state and call `ResetLogs()` when appropriate. Do not concurrently share a mutable tester.

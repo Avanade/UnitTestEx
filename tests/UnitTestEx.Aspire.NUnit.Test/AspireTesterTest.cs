@@ -1,5 +1,7 @@
 using Aspire.Hosting;
+using Aspire.Hosting.ApplicationModel;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Azure.Messaging.EventGrid;
 using Moq;
 using System;
@@ -116,6 +118,34 @@ namespace UnitTestEx.Aspire.NUnit.Test
             await tester.WaitForResourceAsync("api");
 
             Assert.That(order, Is.EqualTo(new[] { "first", "second" }));
+        }
+
+        [Test]
+        public async Task BeforeStart_BlocksAppHostEntryPointStartUntilComplete()
+        {
+            string[] startedStates = [KnownResourceStates.Starting, KnownResourceStates.Waiting, KnownResourceStates.Running, KnownResourceStates.RuntimeUnhealthy, KnownResourceStates.FailedToStart, KnownResourceStates.Exited, KnownResourceStates.Finished];
+            var violations = new System.Collections.Generic.List<string>();
+
+            await using var tester = AspireTester.Create<Projects.UnitTestEx_Aspire_AppHost>()
+                .WithResourceEnvironment("api", "SpecialKey", "VerySpecialValue")
+                .BeforeStart(async app =>
+                {
+                    // The AppHost's own entry point calls Run() on a separate thread as soon as Build() returns; give it ample time to (incorrectly) start resources.
+                    await Task.Delay(TimeSpan.FromSeconds(10));
+
+                    if (app.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStarted.IsCancellationRequested)
+                        violations.Add("host started");
+
+                    foreach (var resource in app.Services.GetRequiredService<DistributedApplicationModel>().Resources)
+                    {
+                        if (app.ResourceNotifications.TryGetCurrentState(resource.Name, out var state) && state.Snapshot.State?.Text is string text && startedStates.Contains(text))
+                            violations.Add($"{resource.Name}: {text}");
+                    }
+                });
+
+            await tester.WaitForResourceAsync("api");
+
+            Assert.That(violations, Is.Empty);
         }
 
         [Test]
