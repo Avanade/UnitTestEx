@@ -9,6 +9,7 @@
     <PackageReference Include="Microsoft.Azure.Functions.Worker.Extensions.DurableTask" Version="1.22.0" />
     <PackageReference Include="Microsoft.DurableTask.Generators" Version="1.0.0" PrivateAssets="all" />
   </ItemGroup>
+  <Import Project="..\DurableFunction.Dependencies.targets" />
   <ItemGroup>
     <None Update="host.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
