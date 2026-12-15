@@ -19,6 +19,31 @@ namespace UnitTestEx.Azure.Functions.Durable.Test;
 [TestFixture]
 public sealed class SelfDiscoveryTest
 {
+    /// <summary>Rejects late execution of both instance and static Functions orchestrations before resolving dependencies or invoking the method.</summary>
+    /// <param name="name">The discovered Functions orchestration name.</param>
+    [TestCase("ScopedDiscoveryChild")]
+    [TestCase("ConverterChild")]
+    public async Task DiscoveredFunctionsOrchestratorRejectsExecutionAfterDisposal(string name)
+    {
+        const BindingFlags Internal = BindingFlags.Instance | BindingFlags.NonPublic;
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var core = typeof(DurableTaskTestHostFactory).Assembly;
+        var discovery = Activator.CreateInstance(core.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.DurableTaskDiscovery", true)!)!;
+        var functions = typeof(SelfDiscoveryTest).Assembly;
+        typeof(DurableTaskTestHostExtensions).Assembly.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.FunctionsDurableTaskDiscovery", true)!
+            .GetMethod("Scan", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [functions, discovery]);
+
+        var registry = new DurableTaskRegistry();
+        var run = (IAsyncDisposable)Activator.CreateInstance(core.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.DurableTaskDiscoveryRun", true)!, [services])!;
+        try { run.GetType().GetMethod("Register", Internal)!.Invoke(run, [registry, discovery]); }
+        finally { await run.DisposeAsync(); }
+
+        var orchestrator = registry.GetOrchestrators().Single(item => item.Key.Name == name).Value(services);
+        var context = new Moq.Mock<TaskOrchestrationContext>();
+        context.SetupGet(value => value.InstanceId).Returns("late-instance");
+        Assert.ThrowsAsync<ObjectDisposedException>(async () => await orchestrator.RunAsync(context.Object, null));
+    }
+
     /// <summary>Runs the complete production batch, including instance/context, void and Task activity bodies.</summary>
     [Test]
     public async Task ExecutesRealBatchAndDisposesApplicationScopes()

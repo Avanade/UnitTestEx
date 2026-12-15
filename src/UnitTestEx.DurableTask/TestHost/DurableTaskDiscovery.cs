@@ -104,6 +104,16 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
     private readonly List<Task> _pendingDisposals = [];
     private bool _disposed;
 
+    /// <summary>Resolves an orchestrator for a new episode only while the discovery run is accepting work.</summary>
+    internal T ResolveOrchestrator<T>(Func<T> resolve)
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return resolve();
+        }
+    }
+
     /// <summary>Creates and tracks an SDK-factory task in an application scope (with optional fallback services); a failed construction releases its scope immediately.</summary>
     internal ScopedDurableTaskInstance CreateInstance(Func<IServiceProvider, object> factory, bool ownsInstance = true, IServiceProvider? fallbackServices = null)
     {
@@ -261,11 +271,12 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
     /// <summary>Resolves each discovered instance lazily and keeps it alive for all replays until run disposal.</summary>
     private object? GetInstance(IDurableTaskOrchestratorDiscovery orchestration, string instanceId)
     {
-        if (orchestration.InstanceType is null)
-            return null;
         lock (_sync)
         {
-            Type type = orchestration.InstanceType;
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (orchestration.InstanceType is not Type type)
+                return null;
+
             var key = (type, instanceId);
             if (_instances.TryGetValue(key, out var existing))
                 return existing.Instance ?? throw new InvalidOperationException($"Could not create discovered orchestration '{type.FullName}' for '{instanceId}'.");

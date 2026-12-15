@@ -38,20 +38,15 @@ public sealed class DurableTaskTestHostFactoryTest
         Assert.That(started, Is.False, "The upstream host must not be started when its registry configuration fails.");
     }
 
-    /// <summary>A failing host service configuration fails before the upstream host binds its port, so no listener is left running.</summary>
+    /// <summary>Configures the actual SDK worker service collection without a dry run on an empty collection.</summary>
     [Test]
-    public void ServiceConfigurationFailureDoesNotLeakListener()
+    public async Task ConfiguresHostServicesOnceOnSdkCollection()
     {
-        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        probe.Start();
-        int port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
+        var serviceCounts = new List<int>();
+        var options = new DurableTaskTestHostOptions { ConfigureServices = services => serviceCounts.Add(services.Count) };
+        await using var host = await DurableTaskTestHostFactory.StartAsync(registry => registry.AddOrchestratorFunc<string>("Noop", _ => "ok"), options);
 
-        var options = new DurableTaskTestHostOptions { Port = port, ConfigureServices = _ => throw new InvalidOperationException("Host services failed.") };
-        Assert.ThrowsAsync<InvalidOperationException>(() => DurableTaskTestHostFactory.StartAsync(registry => registry.AddOrchestratorFunc<string>("Noop", _ => "ok"), options));
-
-        using var rebind = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
-        Assert.DoesNotThrow(rebind.Start, "The upstream host's listener was left bound after a failed start.");
-        rebind.Stop();
+        Assert.That(serviceCounts, Has.Count.EqualTo(1));
+        Assert.That(serviceCounts[0], Is.GreaterThan(0));
     }
 }

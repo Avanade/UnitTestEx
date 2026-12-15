@@ -30,20 +30,24 @@ internal sealed class RegistryDurableTaskOrchestrator(Func<IServiceProvider, ITa
     private ITaskOrchestrator GetInstance(string instanceId)
     {
         lock (_sync)
+            return lifetime.ResolveOrchestrator(() => ResolveInstance(instanceId));
+    }
+
+    /// <summary>Resolves or renews the task while both the adapter and the discovery run are locked.</summary>
+    private ITaskOrchestrator ResolveInstance(string instanceId)
+    {
+        Initialize();
+
+        if (!_instances.TryGetValue(instanceId, out var instance))
         {
-            Initialize();
-
-            if (!_instances.TryGetValue(instanceId, out var instance))
-            {
-                instance = _pending ?? lifetime.CreateInstance(provider => factory(provider), ownsInstance);
-                _pending = null;
-                _instances.Add(instanceId, instance);
-            }
-            else
-                instance.Renew(provider => factory(provider), ownsInstance);
-
-            return (ITaskOrchestrator)instance.Instance;
+            instance = _pending ?? lifetime.CreateInstance(provider => factory(provider), ownsInstance);
+            _pending = null;
+            _instances.Add(instanceId, instance);
         }
+        else
+            instance.Renew(provider => factory(provider), ownsInstance);
+
+        return (ITaskOrchestrator)instance.Instance;
     }
 
     /// <summary>Adapts an SDK factory to its replay-owned task.</summary>

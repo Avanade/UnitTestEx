@@ -1,6 +1,7 @@
 using Microsoft.DurableTask;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using System.Reflection;
 using UnitTestEx.Azure.Functions.Durable.TestHost;
 
 namespace UnitTestEx.DurableTask.Test;
@@ -30,7 +31,11 @@ public sealed class ActivityOwnershipTest
             await run.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
             Assert.That(probes.Single().Disposed, Is.False, "Run disposal must not dispose an executing activity's scope.");
         }
-        finally { release.TrySetResult(); }
+        finally
+        {
+            release.TrySetResult();
+            await run.DisposeAsync();
+        }
 
         Assert.That(await completed.Task.WaitAsync(TimeSpan.FromSeconds(5)), Is.False, "The activity observed a disposed scope while executing.");
         await tester.EventuallyAsync(_ => Task.FromResult(probes.Single().Disposed), disposed => disposed, TimeSpan.FromSeconds(5));
@@ -160,6 +165,36 @@ public sealed class ActivityOwnershipTest
 
         Assert.ThrowsAsync<ObjectDisposedException>(() => adapter.RunAsync(null!, "x"));
         Assert.That(activity.Runs, Is.Zero);
+    }
+
+    /// <summary>Rejects a new episode after disposal even if its registry adapter has a pending or cached instance.</summary>
+    /// <param name="replay">Whether an earlier episode has already moved the task from pending metadata into the instance cache.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task RegistryOrchestratorDoesNotResolveAfterDisposal(bool replay)
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var assembly = typeof(DurableTaskTestHostFactory).Assembly;
+        var run = (IAsyncDisposable)Activator.CreateInstance(assembly.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.DurableTaskDiscoveryRun", true)!, [services])!;
+        var registry = new DurableTaskRegistry();
+        int executions = 0;
+        Action<DurableTaskRegistry> configure = registrations => registrations.AddOrchestratorFunc<string>("Late", _ => { executions++; return "done"; });
+        run.GetType().GetMethod("RegisterExplicit", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(run, [registry, configure]);
+        var factory = registry.GetOrchestrators().Single().Value;
+        var orchestrator = factory(services);
+        var context = new Moq.Mock<TaskOrchestrationContext>();
+        context.SetupGet(value => value.InstanceId).Returns("late-instance");
+
+        try
+        {
+            _ = orchestrator.InputType;
+            if (replay)
+                await orchestrator.RunAsync(context.Object, null);
+        }
+        finally { await run.DisposeAsync(); }
+
+        Assert.ThrowsAsync<ObjectDisposedException>(async () => await factory(services).RunAsync(context.Object, null));
+        Assert.That(executions, Is.EqualTo(replay ? 1 : 0));
     }
 
     /// <summary>Attempts every owned task and disposes its application scope before returning a disposal error.</summary>
