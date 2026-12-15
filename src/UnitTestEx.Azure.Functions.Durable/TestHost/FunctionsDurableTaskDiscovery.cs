@@ -1,4 +1,5 @@
 using Microsoft.Azure.Functions.Worker;
+using System.CodeDom.Compiler;
 using System.Reflection;
 
 namespace UnitTestEx.Azure.Functions.Durable.TestHost;
@@ -12,7 +13,7 @@ internal static class FunctionsDurableTaskDiscovery
         foreach (MethodInfo method in assembly.GetTypes().SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)))
         {
             FunctionAttribute? function = method.GetCustomAttribute<FunctionAttribute>();
-            if (function is null)
+            if (function is null || IsDurableTaskGeneratorWrapper(method))
                 continue;
 
             bool activity = method.GetParameters().Any(DiscoveredDurableTaskActivity.IsActivityInput);
@@ -29,5 +30,13 @@ internal static class FunctionsDurableTaskDiscovery
             else
                 discovery.AddOrchestrator(function.Name, new DiscoveredDurableTaskOrchestrator(method));
         }
+    }
+
+    /// <summary>Determines whether a function is a 'Microsoft.DurableTask.Generators' wrapper delegating to a class-based task; the class is the real task and is found by class discovery.</summary>
+    /// <remarks>Matches only the generator's emitted declaring type (or a generated-code attribute from the Durable Task generators), so user-authored duplicate names still fail.</remarks>
+    private static bool IsDurableTaskGeneratorWrapper(MethodInfo method)
+    {
+        static bool IsDurableTaskGenerated(MemberInfo? member) => member?.GetCustomAttribute<GeneratedCodeAttribute>()?.Tool?.StartsWith("Microsoft.DurableTask", StringComparison.Ordinal) == true;
+        return method.DeclaringType?.FullName == "Microsoft.DurableTask.GeneratedDurableTaskExtensions" || IsDurableTaskGenerated(method) || IsDurableTaskGenerated(method.DeclaringType);
     }
 }

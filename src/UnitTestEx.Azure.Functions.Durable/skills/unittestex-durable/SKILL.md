@@ -1,4 +1,4 @@
----
+﻿---
 name: unittestex-durable
 description: Write UnitTestEx Durable Functions preview orchestration tests using the in-memory SDK host, fluent registration, ActivityMock, invocation verification and managed diagnostics. Use to distinguish real orchestration replay from method-level virtual time or real Functions worker/backend integration.
 license: MIT
@@ -8,7 +8,7 @@ license: MIT
 
 Use the `UnitTestEx.Azure.Functions.Durable` preview with matching regular UnitTestEx versions (the preview adds a `-preview` suffix). This is a thin Functions entry-point/attribute-discovery facade over the `UnitTestEx.DurableTask` preview. Call `FunctionTester.DurableTask()` on the existing tester to create the builder; it does not create a fixture or own the application host. For Generic/API/DTS-worker applications, use only the host-neutral package and its [guide](https://github.com/Avanade/UnitTestEx/blob/main/docs/durable-task.md).
 
-Discovery combines concrete closed SDK `ITaskOrchestrator` / `ITaskActivity` classes with Functions attribute methods. Classes use `[DurableTask]` names or type names; abstract/open generic task classes and duplicate names fail early. Registry callbacks, scoped task resolution, event/state waits and diagnostics are shared. SDK-host types retain their existing namespaces and are type-forwarded; no import migration is needed.
+Discovery combines concrete closed SDK `ITaskOrchestrator` / `ITaskActivity` classes with Functions attribute methods. Classes use `[DurableTask]` names or type names; abstract/open generic task classes and duplicate names fail early. Wrappers emitted by the `Microsoft.DurableTask.Generators` source generator (`Microsoft.DurableTask.GeneratedDurableTaskExtensions`) are skipped in favour of their class-based tasks; user-authored duplicate names still fail. Registry callbacks, scoped task resolution, event/state waits and diagnostics are shared. SDK-host types retain their existing namespaces and are type-forwarded; no import migration is needed.
 
 This is an evolving implementation targeting key scenarios, not exhaustive Durable Functions coverage. It pins Microsoft's preview `Microsoft.DurableTask.InProcessTestHost` exactly; APIs may break between preview releases. Check the support matrix for the installed version.
 
