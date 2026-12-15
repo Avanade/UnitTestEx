@@ -79,11 +79,12 @@ public static class DurableTaskTesterExtensions
     }
 
     /// <summary>Starts a host whose caller already owns the application task scopes, on a free port (see <see cref="DurableTaskTestHostFactory"/>).</summary>
-    /// <remarks>Revalidates the worker guard against the tester's current host, as a retained builder may start after the host was reset (e.g. by a later 'ConfigureServices').</remarks>
+    /// <remarks>Revalidates the worker guard against the tester's current host, as a retained builder may start after the host was reset (e.g. by a later 'ConfigureServices'); the registry is prepared before the host starts so configuration failures cannot leak a started listener.</remarks>
     internal static Task<DurableTaskTestHost> StartHostCoreAsync(TesterBase tester, Action<DurableTaskRegistry> configure, Action<IServiceCollection>? configureServices = null)
     {
         DurableTaskHostWorkers.EnsureNoUnmanagedWorker(tester);
-        return DurableTaskTestHostFactory.StartAsync(configure, new DurableTaskTestHostOptions { LoggerFactory = tester.Services.GetRequiredService<ILoggerFactory>(), ConfigureServices = configureServices });
+        var prepared = DurableTaskRegistryAdapter.Prepare(configure);
+        return DurableTaskTestHostFactory.StartAsync(prepared, new DurableTaskTestHostOptions { LoggerFactory = tester.Services.GetRequiredService<ILoggerFactory>(), ConfigureServices = configureServices });
     }
 
     /// <summary>Finds the application marker from the tester's entry-point-aware base, without scanning referenced assemblies.</summary>

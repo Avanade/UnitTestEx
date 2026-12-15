@@ -93,6 +93,21 @@ public sealed class DurableTaskWorkerGuardTest
         Assert.DoesNotThrowAsync(async () => await (await test.StartDurableTaskTestHostAsync(WorkerHostRegistration.RegisterTasks)).DisposeAsync());
     }
 
+    /// <summary>Registry configuration failures occur before the in-memory host starts, so no SDK listener is left running.</summary>
+    [Test]
+    public void RegistryFailureDoesNotStartHost()
+    {
+        using var test = GenericTester.Create<DurableEntryPoint>();
+        bool started = false;
+        var builder = test.DurableTask().ConfigureHostServices(_ => started = true).ConfigureRegistryFromHost();
+
+        var ex = Assert.ThrowsAsync<InvalidOperationException>(() => builder.Orchestrator<FlowInput, string>("ScopedFlow").StartAsync(new FlowInput("work", TimeSpan.FromMilliseconds(50))));
+        Assert.That(ex!.Message, Does.Contain("no Durable Task registry configuration"));
+        Assert.ThrowsAsync<InvalidOperationException>(() => builder.StartHostAsync());
+        Assert.ThrowsAsync<ArgumentException>(() => test.StartDurableTaskTestHostAsync(registry => registry.AddActivityFunc("Duplicate", _ => { }).AddActivityFunc("Duplicate", _ => { }), _ => started = true));
+        Assert.That(started, Is.False, "The in-memory host must not be started when its registry configuration fails.");
+    }
+
     /// <summary>All named workers are removed while unrelated hosted services remain.</summary>
     [Test]
     public void NamedWorkersAreRemoved()
