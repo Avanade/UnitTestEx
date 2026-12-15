@@ -341,7 +341,15 @@ namespace UnitTestEx.Aspire.Xunit.Test
                 response.EnsureSuccessStatusCode();
             }
 
-            await Task.Delay(300); // Allow the forwarded resource log line to arrive before the final checkpoint drains it.
+            await tester.EventuallyAsync(
+                _ =>
+                {
+                    try { tester.AssertLogContains("Simulated error log entry.", "api"); }
+                    catch (XunitException) { return Task.FromResult(false); }
+                    return Task.FromResult(true);
+                },
+                logCaptured => logCaptured,
+                timeout: TimeSpan.FromSeconds(10));
 
             var ex = Assert.Throws<XunitException>(() => tester.Checkpoint("Final log check."));
             Assert.Contains("Simulated error log entry.", ex.Message);

@@ -172,7 +172,9 @@ public sealed class ActivityOwnershipTest
             var assembly = typeof(DurableTaskTestHostFactory).Assembly;
             Type instanceType = assembly.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.ScopedDurableTaskInstance", true)!;
             var instance = Activator.CreateInstance(instanceType, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, [services, null], null)!;
-            var taskInstances = new Queue<DisposalProbeTask>([new DisposalProbeTask(throwOnDispose: true), new DisposalProbeTask()]);
+            var superseded = new DisposalProbeTask();
+            var current = new DisposalProbeTask(throwOnDispose: true);
+            var taskInstances = new Queue<DisposalProbeTask>([superseded, current]);
             ScopeDisposalProbe? scopeProbe = null;
             Func<IServiceProvider, object> factory = provider =>
             {
@@ -185,7 +187,8 @@ public sealed class ActivityOwnershipTest
             var error = Assert.ThrowsAsync<InvalidOperationException>(async () =>
                 await ((ValueTask)instanceType.GetMethod("DisposeAsync")!.Invoke(instance, null)!).AsTask());
             Assert.That(error!.Message, Is.EqualTo("Task disposal failed."));
-            Assert.That(taskInstances, Is.Empty);
+            Assert.That(current.Disposed, Is.True);
+            Assert.That(superseded.Disposed, Is.True, "Cleanup must continue after the current instance throws.");
             Assert.That(scopeProbe!.Disposed, Is.True);
         }
     }
@@ -207,9 +210,13 @@ public sealed class ActivityOwnershipTest
     /// <summary>Throws on disposal when configured, allowing cleanup continuation to be asserted.</summary>
     private sealed class DisposalProbeTask(bool throwOnDispose = false) : IDisposable
     {
+        /// <summary>Gets whether disposal was attempted.</summary>
+        public bool Disposed { get; private set; }
+
         /// <inheritdoc/>
         public void Dispose()
         {
+            Disposed = true;
             if (throwOnDispose)
                 throw new InvalidOperationException("Task disposal failed.");
         }
