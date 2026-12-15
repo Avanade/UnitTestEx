@@ -151,29 +151,78 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
     }
 
     /// <summary>Reuses an application's SDK registry callback while binding all factories to tester scopes.</summary>
+    /// <remarks>Version identities are preserved: the SDK's public enumerations drop them, so its internal by-version maps are read where recognized.</remarks>
     internal void RegisterExplicit(DurableTaskRegistry registry, Action<DurableTaskRegistry> configure)
     {
         var configured = new DurableTaskRegistry();
         configure(configured);
-        foreach (var item in configured.GetActivities())
+        foreach (var (name, version, factory) in GetVersionedRegistrations(configured, "ActivitiesByVersion", configured.GetActivities(), "activity"))
         {
-            bool owned = GetSdkRegistrationTarget(item.Value)?.GetType().GetField("activity", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is null;
-            registry.AddActivity(item.Key, _ => new RegistryDurableTaskActivity(item.Value, this, owned));
+            bool owned = GetSdkRegistrationTarget(factory)?.GetType().GetField("activity", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is null;
+            if (version is null)
+                registry.AddActivity(name, _ => new RegistryDurableTaskActivity(factory, this, owned));
+            else
+                registry.AddActivity(name, new TaskVersion(version), () => new RegistryDurableTaskActivity(factory, this, owned));
         }
 
-        foreach (var item in configured.GetOrchestrators())
+        foreach (var (name, version, sdkFactory) in GetVersionedRegistrations(configured, "OrchestratorsByVersion", configured.GetOrchestrators(), "orchestrator"))
         {
-            Type? type = GetSdkOrchestratorType(item.Value);
+            Type? type = GetSdkOrchestratorType(sdkFactory);
             Func<IServiceProvider, ITaskOrchestrator> factory = type is not null ? provider => (ITaskOrchestrator)ActivatorUtilities.GetServiceOrCreateInstance(provider, type)
-                : GetSdkRegistrationTarget(item.Value) is null ? item.Value : UnadaptedSdkFactory(item.Key, item.Value);
-            
-            bool owned = GetSdkRegistrationTarget(item.Value)?.GetType().GetField("orchestrator", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is null;
+                : GetSdkRegistrationTarget(sdkFactory) is null ? sdkFactory : UnadaptedSdkFactory(name, sdkFactory);
+
+            bool owned = GetSdkRegistrationTarget(sdkFactory)?.GetType().GetField("orchestrator", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is null;
             var orchestrator = new RegistryDurableTaskOrchestrator(factory, this, owned);
-            registry.AddOrchestrator(item.Key, () => orchestrator.Create());
+            if (version is null)
+                registry.AddOrchestrator(name, () => orchestrator.Create());
+            else
+                registry.AddOrchestrator(name, new TaskVersion(version), () => orchestrator.Create());
         }
 
         foreach (var item in configured.GetEntities())
             registry.AddEntity(item.Key, item.Value);
+    }
+
+    /// <summary>Enumerates registrations with their version identity (<c>null</c> where unversioned) from the SDK's internal by-version map.</summary>
+    /// <remarks>Where the map is not recognized, falls back to the public name-only enumeration and rejects same-name (i.e. versioned) registrations rather than silently changing them.</remarks>
+    private static List<(TaskName Name, string? Version, TFactory Factory)> GetVersionedRegistrations<TFactory>(DurableTaskRegistry registry, string propertyName, IEnumerable<KeyValuePair<TaskName, TFactory>> fallback, string kind)
+    {
+        if (TryReadVersionedRegistrations<TFactory>(registry, propertyName) is { } versioned)
+            return versioned;
+
+        var result = new List<(TaskName Name, string? Version, TFactory Factory)>();
+        foreach (var item in fallback)
+        {
+            if (result.Any(r => r.Name.Name == item.Key.Name))
+                throw new InvalidOperationException($"The {kind} '{item.Key.Name}' has multiple (versioned) registrations, but this UnitTestEx version could not read registration versions from Microsoft.DurableTask.Abstractions "
+                    + $"{typeof(DurableTaskRegistry).Assembly.GetName().Version}; register the versions explicitly or use a UnitTestEx version supporting this SDK.");
+
+            result.Add((item.Key, null, item.Value));
+        }
+
+        return result;
+    }
+
+    /// <summary>Reads the SDK's internal by-version registration map; returns <c>null</c> where its shape is not recognized.</summary>
+    private static List<(TaskName Name, string? Version, TFactory Factory)>? TryReadVersionedRegistrations<TFactory>(DurableTaskRegistry registry, string propertyName)
+    {
+        if (typeof(DurableTaskRegistry).GetProperty(propertyName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)?.GetValue(registry) is not System.Collections.IEnumerable entries)
+            return null;
+
+        var result = new List<(TaskName Name, string? Version, TFactory Factory)>();
+        foreach (object entry in entries)
+        {
+            object? key = entry.GetType().GetProperty("Key")?.GetValue(entry);
+            if (key?.GetType().GetProperty("Name")?.GetValue(key) is not string name || key.GetType().GetProperty("Version") is not { } versionProperty
+                || entry.GetType().GetProperty("Value")?.GetValue(entry) is not TFactory factory)
+                return null;
+
+            string? version = versionProperty.GetValue(key) as string;
+            result.Add((name, string.IsNullOrEmpty(version) ? null : version, factory));
+        }
+
+        // The SDK rejects an unversioned registration added after a versioned one of the same name, so replay unversioned first (stable otherwise).
+        return [.. result.OrderBy(r => r.Version is not null)];
     }
 
     /// <summary>Reads the SDK's default type registration without invoking its parameterless-only factory.</summary>

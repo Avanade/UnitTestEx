@@ -13,7 +13,7 @@ internal static class FunctionsDurableTaskDiscovery
         foreach (MethodInfo method in assembly.GetTypes().SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)))
         {
             FunctionAttribute? function = method.GetCustomAttribute<FunctionAttribute>();
-            if (function is null || IsDurableTaskGeneratorWrapper(method))
+            if (function is null)
                 continue;
 
             bool activity = method.GetParameters().Any(DiscoveredDurableTaskActivity.IsActivityInput);
@@ -25,11 +25,26 @@ internal static class FunctionsDurableTaskDiscovery
                 throw new NotSupportedException($"Discovered function '{function.Name}' cannot be both an activity and an orchestration.");
 
             ArgumentException.ThrowIfNullOrWhiteSpace(function.Name);
+            if (IsDurableTaskGeneratorWrapper(method))
+            {
+                EnsureForwardedClassDiscovered(discovery, method, function.Name, activity);
+                continue;
+            }
+
             if (activity)
                 discovery.AddActivity(function.Name, new DiscoveredDurableTaskActivity(method));
             else
                 discovery.AddOrchestrator(function.Name, new DiscoveredDurableTaskOrchestrator(method));
         }
+    }
+
+    /// <summary>Verifies that a generated forwarder's class-based task was discovered (the class scan precedes the method scan), so the forwarder can be skipped without hiding a missing task.</summary>
+    private static void EnsureForwardedClassDiscovered(DurableTaskDiscovery discovery, MethodInfo method, string name, bool activity)
+    {
+        MemberInfo? member = activity ? discovery.Activities.GetValueOrDefault(name)?.Member : discovery.Orchestrators.GetValueOrDefault(name)?.Member;
+        if (member is not Type)
+            throw new InvalidOperationException($"Generated Durable Task function '{name}' ('{method.DeclaringType?.FullName}.{method.Name}') forwards to a class-based {(activity ? "activity" : "orchestrator")} that was not discovered; "
+                + "ensure the [DurableTask] class is concrete and declared in the scanned assembly.");
     }
 
     /// <summary>Determines whether a function is a 'Microsoft.DurableTask.Generators' wrapper delegating to a class-based task; the class is the real task and is found by class discovery.</summary>

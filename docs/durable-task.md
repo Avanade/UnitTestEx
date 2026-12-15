@@ -116,6 +116,6 @@ For `WaitForExternalEvent` plus durable-timer `WhenAny` flows, supply short time
 | `VirtualTimeOrchestrationContext` | Narrow method-level timer/event branch logic with instant advancement | SDK engine clock, history/replay, activities or children |
 | Real-worker/backend integration | Behavior of the selected worker, serializer, transport and backend | Universal parity across other backends or deployed environments |
 
-Buffered-event preservation across `ContinueAsNew` is unsupported by the pinned SDK host; preservation requests warn. Do not emulate parity by reinjecting events. See the [Functions support matrix and real-worker example](./azure-durable-functions.md#support-matrix) for existing coverage; DTS serializer/backend parity needs its own real-worker integration.
+Buffered-event preservation across `ContinueAsNew` is unsupported by the pinned SDK host; preservation requests warn. Do not emulate parity by reinjecting events. Versioned registrations (`TaskVersion`) are preserved when application registry callbacks are adapted, but the pinned SDK host does not propagate a start version to dispatch, so versioned routing needs real-worker integration. See the [Functions support matrix and real-worker example](./azure-durable-functions.md#support-matrix) for existing coverage; DTS serializer/backend parity needs its own real-worker integration.
 
 [Back to README](../README.md) | [Functions facade](./azure-durable-functions.md) | [AI assistance](./ai-support.md)
