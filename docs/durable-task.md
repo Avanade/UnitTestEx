@@ -69,7 +69,7 @@ public class OrderTest : WithApiTester<Program>
 ```
 
 - `UseDurableTask()` removes only the hosted service(s) registered by `AddDurableTaskWorker` (all worker names), matched exactly against the pinned SDK's registration. Every other `IHostedService` (outbox relays, subscribers, etc.) still runs; a blanket `RemoveAll<IHostedService>()` is unnecessary.
-- It is tester configuration, applied when the host is built, and never resets or rebuilds a host. Repeated calls are no-ops; a conflicting repeat throws. Calling it after the host was built without it throws, because the real worker has already started; move it earlier (for example the fixture's `OnConfiguration` or one-time set-up), or explicitly `ResetHost()` first.
+- It is tester configuration, applied when the host is built and after all other service configurations (so a worker registered by a later `ConfigureServices(...)` call is also removed), and never resets or rebuilds a host. Repeated calls are no-ops; a conflicting repeat throws. Calling it after the host was built without it throws, because the real worker has already started; move it earlier (for example the fixture's `OnConfiguration` or one-time set-up), or explicitly `ResetHost()` first.
 - `DurableTask()` and `StartDurableTaskTestHostAsync(...)` throw with this guidance when the host registers a worker without `UseDurableTask()`. Hosts without a worker need nothing. `UseDurableTask(removeWorkers: false)` deliberately keeps the worker(s) and permits testing; nothing bypasses the check silently.
 - The same rule applies to `FunctionTester`. The Functions Durable extension registers no application worker, so existing Functions tests are unaffected; only an application that adds its own worker must call `UseDurableTask()`.
 

@@ -28,7 +28,7 @@ internal static class DurableTaskHostWorkers
     internal static bool IsWorkerDescriptor(ServiceDescriptor descriptor)
         => descriptor.ServiceType == typeof(IHostedService) && !descriptor.IsKeyedService && descriptor.ImplementationFactory?.Method == WorkerFactoryMethod;
 
-    /// <summary>Queues the idempotent worker removal (or acknowledgement) for when the tester's host is built.</summary>
+    /// <summary>Queues the idempotent worker removal (or acknowledgement) for when the tester's host is built, after all other service configurations regardless of call order.</summary>
     internal static void Use<TSelf>(TesterBase<TSelf> tester, bool removeWorkers) where TSelf : TesterBase<TSelf>
     {
         ArgumentNullException.ThrowIfNull(tester);
@@ -45,7 +45,7 @@ internal static class DurableTaskHostWorkers
             return;
         }
 
-        tester.ConfigureServices(services =>
+        tester.ConfigureServicesLast(services =>
         {
             var existing = services.FirstOrDefault(d => d.ServiceType == typeof(DurableTaskWorkerSuppression))?.ImplementationInstance as DurableTaskWorkerSuppression;
             if (existing is not null)
@@ -68,7 +68,7 @@ internal static class DurableTaskHostWorkers
             }
 
             services.AddSingleton(new DurableTaskWorkerSuppression(removeWorkers, removed));
-        }, autoResetHost: false);
+        });
     }
 
     /// <summary>Verifies a repeated call does not request a different worker treatment.</summary>

@@ -41,6 +41,23 @@ public sealed class DurableTaskWorkerGuardTest
         Assert.That(() => counter.WorkerStarts, Is.EqualTo(1).After(5000, 10));
     }
 
+    /// <summary>A worker registered by a service configuration queued after 'UseDurableTask()' is still removed.</summary>
+    [Test]
+    public void WorkerRegisteredAfterUseIsRemoved()
+    {
+        var counter = new HostedServiceCounter();
+        using var test = ApiTester.Create<Api.Program>().UseAdditionalConfiguration([new("SpecialKey", "VerySpecialValue")]).UseDurableTask()
+            .ConfigureServices(services => WorkerHostRegistration.Register(services, counter));
+
+        Assert.That(test.DurableTask(), Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(test.Services.GetServices<IHostedService>().OfType<ProbeDurableWorker>(), Is.Empty);
+            Assert.That(counter.WorkerStarts, Is.Zero);
+            Assert.That(counter.HostedStarts, Is.EqualTo(1));
+        });
+    }
+
     /// <summary>All named workers are removed while unrelated hosted services remain.</summary>
     [Test]
     public void NamedWorkersAreRemoved()

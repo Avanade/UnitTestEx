@@ -13,16 +13,17 @@ public sealed class DurableTaskTestHostFactoryTest
     public async Task ParallelStartsUseDistinctFreePorts()
     {
         var options = Enumerable.Range(0, 20).Select(_ => new DurableTaskTestHostOptions()).ToArray();
-        var hosts = await Task.WhenAll(options.Select(o => DurableTaskTestHostFactory.StartAsync(registry => registry.AddOrchestratorFunc<string>("Noop", _ => "ok"), o)));
+        var starts = options.Select(o => DurableTaskTestHostFactory.StartAsync(registry => registry.AddOrchestratorFunc<string>("Noop", _ => "ok"), o)).ToArray();
         try
         {
+            await Task.WhenAll(starts);
             Assert.That(options.Select(o => o.Port), Is.All.Not.Null);
             Assert.That(options.Select(o => o.Port), Is.Unique);
         }
         finally
         {
-            foreach (var host in hosts)
-                await host.DisposeAsync();
+            foreach (var start in starts.Where(s => s.IsCompletedSuccessfully))
+                await start.Result.DisposeAsync();
         }
     }
 }
