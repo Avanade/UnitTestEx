@@ -212,7 +212,17 @@ namespace UnitTestEx.Aspire
 
             OnHostStartUp();
 
-            var app = await builder.BuildAsync().ConfigureAwait(false);
+            DistributedApplication app;
+            try
+            {
+                app = await builder.BuildAsync().ConfigureAwait(false);
+            }
+            catch
+            {
+                // Never leave the AppHost's entry-point thread parked on the gate when the build itself fails.
+                startGate?.TrySetCanceled();
+                throw;
+            }
 
             try
             {
