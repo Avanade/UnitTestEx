@@ -58,6 +58,18 @@ public sealed class DurableTaskWorkerGuardTest
         });
     }
 
+    /// <summary>A retained builder revalidates on start, so a worker added after it was created (resetting the host) fails rather than running alongside the in-memory host.</summary>
+    [Test]
+    public void RetainedBuilderRevalidatesOnStart()
+    {
+        using var test = GenericTester.Create<DurableEntryPoint>();
+        var builder = test.DurableTask().Orchestrator<FlowInput, string>("ScopedFlow");
+        test.ConfigureServices(services => WorkerHostRegistration.Register(services, new HostedServiceCounter()));
+
+        var ex = Assert.ThrowsAsync<InvalidOperationException>(() => builder.StartAsync(new FlowInput("work", TimeSpan.FromMilliseconds(50))));
+        Assert.That(ex!.Message, Does.Contain("UseDurableTask()"));
+    }
+
     /// <summary>All named workers are removed while unrelated hosted services remain.</summary>
     [Test]
     public void NamedWorkersAreRemoved()
