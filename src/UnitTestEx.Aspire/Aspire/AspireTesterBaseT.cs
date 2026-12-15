@@ -115,7 +115,9 @@ namespace UnitTestEx.Aspire
         /// <c>AddConnectionString</c>) - such as running database migrations/seeding, clearing a cache, or resetting a messaging topic/queue - <i>before</i> any project resource that
         /// depends on it starts running and potentially races against that very same setup (e.g. connecting to a not-yet-migrated database). Registered callbacks run, in order, after
         /// <c>BuildAsync</c> and before <c>StartAsync</c>; an exception thrown by any callback aborts start-up (the partially-built <see cref="DistributedApplication"/> is disposed and the
-        /// exception propagates), consistent with a resource failing to start.
+        /// exception propagates), consistent with a resource failing to start. No resource starts until every callback has completed - including when the AppHost entry point's own
+        /// <c>Run()</c>/<c>StartAsync()</c> (invoked by Aspire's testing builder on a separate thread once <c>Build()</c> returns) attempts to start the application - so a callback must not
+        /// wait for a resource (e.g. via <see cref="UnitTestExAspireExtensions.WaitForResourceAsync(DistributedApplication, string, TimeSpan?)"/>); use <see cref="AfterStart"/> for that.
         /// <para><i>Important:</i> the callback must operate directly against the <see cref="DistributedApplication"/> passed to it - it must <b>not</b> call back into
         /// <see cref="AspireTesterBase.GetDistributedApplicationAsync"/> (or any instance method that does, e.g. the instance <see cref="AspireTesterBase.WaitForResourceAsync(string, TimeSpan?)"/>):
         /// that method's own construction is still in-flight at this point, so awaiting it from within the callback that is part of that very construction will deadlock/hang rather than
