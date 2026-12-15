@@ -1,0 +1,19 @@
+using System.Runtime.CompilerServices;
+using UnitTestEx.Azure.Functions.Durable;
+using UnitTestEx.Azure.Functions.Durable.TestHost;
+
+[assembly: TypeForwardedTo(typeof(ActivityMock))]
+[assembly: TypeForwardedTo(typeof(ActivityMock<,>))]
+[assembly: TypeForwardedTo(typeof(ActivityResponse))]
+[assembly: TypeForwardedTo(typeof(ActivityResponse<,>))]
+[assembly: TypeForwardedTo(typeof(DurableTaskActivityOptions))]
+[assembly: TypeForwardedTo(typeof(DurableTaskActivityVerifier))]
+[assembly: TypeForwardedTo(typeof(DurableTaskNoInputOrchestrationTestBuilder<,,>))]
+[assembly: TypeForwardedTo(typeof(DurableTaskOrchestrationTestBuilder<,,,>))]
+[assembly: TypeForwardedTo(typeof(DurableTaskOrchestrationException))]
+[assembly: TypeForwardedTo(typeof(DurableTaskRegistryExtensions))]
+[assembly: TypeForwardedTo(typeof(DurableTaskTestAssertor<>))]
+[assembly: TypeForwardedTo(typeof(DurableTaskTestBuilder<,>))]
+[assembly: TypeForwardedTo(typeof(DurableTaskTestRun<>))]
+[assembly: TypeForwardedTo(typeof(DurableTaskTestSession))]
+[assembly: TypeForwardedTo(typeof(VirtualTimeOrchestrationContext))]

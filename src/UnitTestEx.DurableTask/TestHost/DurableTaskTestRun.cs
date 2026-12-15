@@ -32,7 +32,7 @@ public sealed class DurableTaskTestRun<TOutput> : IAsyncDisposable, IExpectation
 #endif
 
     /// <summary>Initializes a scheduled test run and takes ownership of its SDK host.</summary>
-    /// <param name="owner">The FunctionTester owning the assertion framework.</param>
+    /// <param name="owner">The application tester owning the assertion framework.</param>
     /// <param name="host">The in-memory SDK host.</param>
     /// <param name="instanceId">The scheduled orchestration instance identifier.</param>
     /// <param name="activityVerifier">The per-run activity invocation verifier.</param>
@@ -48,7 +48,7 @@ public sealed class DurableTaskTestRun<TOutput> : IAsyncDisposable, IExpectation
     }
 
     /// <summary>Initializes an observer without taking ownership of its session's host.</summary>
-    /// <param name="owner">The FunctionTester owning the assertion framework.</param>
+    /// <param name="owner">The application tester owning the assertion framework.</param>
     /// <param name="session">The session that owns the SDK host.</param>
     /// <param name="instanceId">The orchestration instance identifier.</param>
     internal DurableTaskTestRun(TesterBase owner, DurableTaskTestSession session, string instanceId)
@@ -97,6 +97,23 @@ public sealed class DurableTaskTestRun<TOutput> : IAsyncDisposable, IExpectation
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
         return Host.Client.RaiseEventAsync(InstanceId, eventName, eventData);
     }
+
+    /// <summary>Raises an external event, optionally without a payload.</summary>
+    /// <param name="name">The event name.</param>
+    /// <param name="payload">The optional event payload.</param>
+    /// <returns>The SDK client event operation.</returns>
+    public Task RaiseEventAsync(string name, object? payload = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return Host.Client.RaiseEventAsync(InstanceId, name, payload);
+    }
+
+    /// <summary>Waits for a specified orchestration state using bounded metadata polling.</summary>
+    /// <param name="state">The desired runtime state.</param>
+    /// <param name="timeout">The maximum wait, defaulting to five seconds.</param>
+    /// <returns>The matching metadata snapshot.</returns>
+    public Task<OrchestrationMetadata> WaitForStateAsync(OrchestrationRuntimeStatus state, TimeSpan? timeout = null)
+        => WaitForCustomStatusAsync(metadata => metadata.RuntimeStatus == state, timeout);
 
     /// <summary>
     /// Waits until a custom-status predicate matches the latest orchestration metadata.
@@ -163,11 +180,20 @@ public sealed class DurableTaskTestRun<TOutput> : IAsyncDisposable, IExpectation
 
         _completionObserved = true;
         string?[] logs = CaptureLogs();
-        if (Interlocked.Exchange(ref _resultWritten, 1) == 0)
-            WriteResult(metadata, logs);
+        bool writeResult = Interlocked.Exchange(ref _resultWritten, 1) == 0;
+        if (writeResult)
+            WriteResult(metadata, logs, close: false);
 
-        if (ExpectationsArranger.HasExpectations)
-            await ExpectationsArranger.AssertValueAsync(logs, metadata, GetExpectationException(metadata)).ConfigureAwait(false);
+        try
+        {
+            if (ExpectationsArranger.HasExpectations)
+                await ExpectationsArranger.AssertValueAsync(logs, metadata, GetExpectationException(metadata)).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (writeResult)
+                WriteResultEnd();
+        }
 
         var result = new DurableTaskTestAssertor<TOutput>(_owner, metadata);
         assert?.Invoke(result);
@@ -179,7 +205,8 @@ public sealed class DurableTaskTestRun<TOutput> : IAsyncDisposable, IExpectation
     /// <param name="logs">The captured log snapshot shared with expectations.</param>
     /// <param name="timeout">The completion timeout, if the wait expired.</param>
     /// <param name="metadataError">The error preventing timeout metadata retrieval, if any.</param>
-    private void WriteResult(OrchestrationMetadata? metadata, string?[] logs, TimeSpan? timeout = null, Exception? metadataError = null)
+    /// <param name="close">Whether to write the closing bookend; otherwise the caller writes it after expectations.</param>
+    private void WriteResult(OrchestrationMetadata? metadata, string?[] logs, TimeSpan? timeout = null, Exception? metadataError = null, bool close = true)
     {
         var output = _owner.Implementor;
         output.WriteLine("");
@@ -222,6 +249,14 @@ public sealed class DurableTaskTestRun<TOutput> : IAsyncDisposable, IExpectation
             }
         }
 
+        if (close)
+            WriteResultEnd();
+    }
+
+    /// <summary>Writes the closing bookend of the managed diagnostics block.</summary>
+    private void WriteResultEnd()
+    {
+        var output = _owner.Implementor;
         output.WriteLine("");
         output.WriteLine("=== END DURABLE ORCHESTRATION TESTER ===");
         output.WriteLine("");

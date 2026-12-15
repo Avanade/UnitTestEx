@@ -19,6 +19,69 @@ namespace UnitTestEx.Azure.Functions.Durable.Test;
 [TestFixture]
 public sealed class SelfDiscoveryTest
 {
+    /// <summary>Rejects late execution of discovered Functions tasks before invoking the method or resolving its dependencies.</summary>
+    /// <param name="name">The discovered Functions task name.</param>
+    /// <param name="activity">Whether the task is an activity rather than an orchestration.</param>
+    [TestCase("ScopedDiscoveryChild", false)]
+    [TestCase("ConverterChild", false)]
+    [TestCase("DiscoveryValueTask", true)]
+    public async Task DiscoveredFunctionsTaskRejectsExecutionAfterDisposal(string name, bool activity)
+    {
+        const BindingFlags Internal = BindingFlags.Instance | BindingFlags.NonPublic;
+        int scopesUsed = 0;
+        using var services = new ServiceCollection().AddScoped(_ =>
+        {
+            scopesUsed++;
+            return new ScopedProbe(new ConcurrentBag<ProbeActivities>());
+        }).BuildServiceProvider();
+        var core = typeof(DurableTaskTestHostFactory).Assembly;
+        var discovery = Activator.CreateInstance(core.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.DurableTaskDiscovery", true)!)!;
+        var functions = typeof(SelfDiscoveryTest).Assembly;
+        typeof(DurableTaskTestHostExtensions).Assembly.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.FunctionsDurableTaskDiscovery", true)!
+            .GetMethod("Scan", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [functions, discovery]);
+
+        var registry = new DurableTaskRegistry();
+        var run = (IAsyncDisposable)Activator.CreateInstance(core.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.DurableTaskDiscoveryRun", true)!, [services])!;
+        try { run.GetType().GetMethod("Register", Internal)!.Invoke(run, [registry, discovery]); }
+        finally { await run.DisposeAsync(); }
+
+        if (activity)
+        {
+            var adapter = registry.GetActivities().Single(item => item.Key.Name == name).Value(services);
+            Assert.ThrowsAsync<ObjectDisposedException>(async () => await adapter.RunAsync(null!, "late"));
+            Assert.That(scopesUsed, Is.Zero);
+            return;
+        }
+
+        var orchestrator = registry.GetOrchestrators().Single(item => item.Key.Name == name).Value(services);
+        var context = new Moq.Mock<TaskOrchestrationContext>();
+        context.SetupGet(value => value.InstanceId).Returns("late-instance");
+        Assert.ThrowsAsync<ObjectDisposedException>(async () => await orchestrator.RunAsync(context.Object, null));
+    }
+
+    /// <summary>Disposes discovered orchestration instances and clears their retained instance/scope map.</summary>
+    [Test]
+    public async Task DiscoveredOrchestrationDisposalReleasesRetainedInstances()
+    {
+        const BindingFlags Internal = BindingFlags.Instance | BindingFlags.NonPublic;
+        var instances = new ConcurrentBag<ScopedOrchestration>();
+        await using var services = new ServiceCollection().AddScoped(_ => new OrchestrationScope(instances)).BuildServiceProvider();
+        var core = typeof(DurableTaskTestHostFactory).Assembly;
+        var descriptorType = typeof(DurableTaskTestHostExtensions).Assembly.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.DiscoveredDurableTaskOrchestrator", true)!;
+        object descriptor = Activator.CreateInstance(descriptorType, Internal, null, [typeof(ScopedOrchestration).GetMethod(nameof(ScopedOrchestration.Run))!], null)!;
+        var run = (IAsyncDisposable)Activator.CreateInstance(core.GetType("UnitTestEx.Azure.Functions.Durable.TestHost.DurableTaskDiscoveryRun", true)!, [services])!;
+        var retained = (System.Collections.IDictionary)run.GetType().GetField("_instances", Internal)!.GetValue(run)!;
+        try
+        {
+            run.GetType().GetMethod("GetInstance", Internal)!.Invoke(run, [descriptor, "lifecycle-instance"]);
+            Assert.That(retained, Has.Count.EqualTo(1));
+        }
+        finally { await run.DisposeAsync(); }
+
+        Assert.That(instances.Single().Disposed, Is.True);
+        Assert.That(retained, Is.Empty);
+    }
+
     /// <summary>Runs the complete production batch, including instance/context, void and Task activity bodies.</summary>
     [Test]
     public async Task ExecutesRealBatchAndDisposesApplicationScopes()

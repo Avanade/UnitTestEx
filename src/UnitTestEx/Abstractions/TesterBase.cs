@@ -26,6 +26,7 @@ namespace UnitTestEx.Abstractions
     public abstract class TesterBase : TesterBaseCore
     {
         private readonly List<Action<IServiceCollection>> _configureServices = [];
+        private readonly List<Action<IServiceCollection>> _configureServicesLast = [];
         private IEnumerable<KeyValuePair<string, string?>>? _additionalConfiguration;
 
         /// <summary>
@@ -70,9 +71,25 @@ namespace UnitTestEx.Abstractions
             lock (SyncRoot)
             {
                 if (resetConfiguredServices)
+                {
                     _configureServices.Clear();
+                    _configureServicesLast.Clear();
+                }
 
                 base.ResetHost();
+            }
+        }
+
+        /// <summary>
+        /// Queues a service configuration that is played after all <see cref="ConfigureServices(Action{IServiceCollection}, bool)"/> configurations, regardless of the order of invocation.
+        /// </summary>
+        /// <param name="configureServices">A delegate for configuring <see cref="IServiceCollection"/>.</param>
+        /// <remarks>Used where a configuration must observe every other registration (for example to remove specific registrations); does not reset the host.</remarks>
+        internal void ConfigureServicesLast(Action<IServiceCollection> configureServices)
+        {
+            lock (SyncRoot)
+            {
+                _configureServicesLast.Add(configureServices);
             }
         }
 
@@ -107,8 +124,20 @@ namespace UnitTestEx.Abstractions
                 configureService(services);
             }
 
+            foreach (var configureService in _configureServicesLast)
+            {
+                configureService(services);
+            }
+
+            ServiceDescriptors = [.. services];
             IsHostInstantiated = true;
         }
+
+        /// <summary>
+        /// Gets the final service registrations captured when the underlying host was most recently instantiated.
+        /// </summary>
+        /// <remarks>Enables inspection of what was registered (for example a hosted service) without resolving it.</remarks>
+        internal IReadOnlyList<ServiceDescriptor>? ServiceDescriptors { get; private set; }
 
         #region CreateHttpRequest
 

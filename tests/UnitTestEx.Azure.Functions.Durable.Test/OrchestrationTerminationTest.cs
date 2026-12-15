@@ -1,6 +1,7 @@
 using Microsoft.DurableTask;
 using Microsoft.DurableTask.Client;
 using Microsoft.DurableTask.Testing;
+using UnitTestEx.Azure.Functions.Durable.TestHost;
 using NUnit.Framework;
 
 namespace UnitTestEx.Azure.Functions.Durable.Test;
@@ -20,7 +21,7 @@ public sealed class OrchestrationTerminationTest
 
         try
         {
-            host = await DurableTaskTestHost.StartAsync(registry =>
+            host = await DurableTaskTestHostFactory.StartAsync(registry =>
                 registry.AddOrchestratorFunc<string, string>(
                     "TerminableExternalEventOrchestration",
                     async (context, _) =>
@@ -57,7 +58,7 @@ public sealed class OrchestrationTerminationTest
 
         try
         {
-            host = await DurableTaskTestHost.StartAsync(registry =>
+            host = await DurableTaskTestHostFactory.StartAsync(registry =>
             {
                 registry.AddOrchestratorFunc<string, string>(
                     "ParentWaitingOnChild",

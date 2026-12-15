@@ -219,6 +219,7 @@ public sealed class VirtualTimeOrchestrationContext : TaskOrchestrationContext, 
 
         foreach (TimerWait timer in timers)
             timer.Dispose();
+
         foreach (EventWait wait in waits)
             wait.Dispose();
     }

@@ -23,6 +23,15 @@
     <PackageReference Include="WireMock.Net.Shared" Version="2.18.0" />
   </ItemGroup>
 
+  <!-- Aspire.Hosting pulls System.Text.Json 10.0.14 onto all target frameworks; pin patched versions (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89). -->
+  <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <PackageReference Include="System.Text.Json" Version="11.0.1" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\UnitTestEx\UnitTestEx.csproj" />
   </ItemGroup>

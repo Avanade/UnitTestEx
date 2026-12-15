@@ -4,7 +4,7 @@ API and Generic Host testing for .NET 8/9/10/11 with dependency overrides, HttpC
 
 ## Quick start
 
-Install `UnitTestEx` **7.0.0** alongside your NUnit, MSTest or xUnit framework and runner packages.
+Install `UnitTestEx` alongside your NUnit, MSTest or xUnit framework and runner packages.
 
 ```csharp
 using UnitTestEx;
@@ -19,14 +19,14 @@ Framework detection supports xUnit v2/v3, NUnit v4/v5 and MSTest v3/v4. Separate
 
 ## AI assistance
 
-This package includes `skills/unittestex/SKILL.md`, with v7 API/generic testing, mocking, output and fixture guidance. Restore delivers the file to the NuGet cache; activation depends on the agent/tool. See [discovery and optional installation](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/ai-support.md). No build target installs instructions into your project.
+This package includes `skills/unittestex/SKILL.md`, with v7 API/generic testing, mocking, output and fixture guidance. Restore delivers the file to the NuGet cache; activation depends on the agent/tool. See [discovery and optional installation](https://github.com/Avanade/UnitTestEx/blob/main/docs/ai-support.md). No build target installs instructions into your project.
 
 ## Documentation
 
-- [API testing](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/api-testing.md)
-- [Generic testing](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/generic-testing.md)
-- [HTTP mocking](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/http-client-mocking.md)
-- [Frameworks, fixtures and output](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/test-setup-and-extensibility.md)
-- [Migrating from v5/v6 to v7](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/migration-v6.md)
+- [API testing](https://github.com/Avanade/UnitTestEx/blob/main/docs/api-testing.md)
+- [Generic testing](https://github.com/Avanade/UnitTestEx/blob/main/docs/generic-testing.md)
+- [HTTP mocking](https://github.com/Avanade/UnitTestEx/blob/main/docs/http-client-mocking.md)
+- [Frameworks, fixtures and output](https://github.com/Avanade/UnitTestEx/blob/main/docs/test-setup-and-extensibility.md)
+- [Migrating from v5/v6 to v7](https://github.com/Avanade/UnitTestEx/blob/main/docs/migration-v6.md)
 
 Other packages: `UnitTestEx.Azure.Functions` for isolated-worker invocation, `UnitTestEx.Aspire` for real multi-process integration, and optional `UnitTestEx.Azure.Functions.Durable` for preview orchestration testing.

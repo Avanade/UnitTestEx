@@ -53,6 +53,32 @@ public sealed class FluentDurableTaskTest
         Assert.That(output.Lines.Count(line => line == "=== END DURABLE ORCHESTRATION TESTER ==="), Is.EqualTo(1));
     }
 
+    /// <summary>Writes expectation output inside the diagnostics bookends, including when an expectation fails.</summary>
+    /// <param name="fail">Whether the arranged expectation fails.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ExpectationsAreWrittenInsideBookends(bool fail)
+    {
+        using var functions = FunctionTester.Create<WorkflowActivities>();
+        var output = new CapturedOutput(functions.Implementor);
+        functions.ReplaceTestFrameworkImplementor(output);
+        await using var run = await functions.DurableTask().Orchestrator<string, string>("ExpectationProbe", (_, input) => Task.FromResult(input)).StartAsync("hello");
+
+        run.ExpectSuccess();
+        if (fail)
+        {
+            run.ExpectLogContains("Never logged");
+            output.InterceptFailures = true;
+            Assert.ThrowsAsync<InvalidOperationException>(async () => await run.WaitForCompletionAsync());
+        }
+        else
+            await run.WaitForCompletionAsync();
+
+        var lines = output.Lines.ToList();
+        Assert.That(lines.IndexOf("EXPECTATIONS >"), Is.GreaterThan(lines.IndexOf("RESULT >")).And.LessThan(lines.IndexOf("=== END DURABLE ORCHESTRATION TESTER ===")));
+        Assert.That(lines.TakeLast(3), Is.EqualTo(new[] { "", "=== END DURABLE ORCHESTRATION TESTER ===", "" }));
+    }
+
     /// <summary>Reports a running snapshot on timeout without preventing later completion diagnostics.</summary>
     [Test]
     public async Task TimeoutOutputDoesNotClaimOrchestrationFailed()
@@ -272,8 +298,17 @@ public sealed class FluentDurableTaskTest
         public override void AssertAreEqual<T>(T? expected, T? actual, string? message = null) where T : default
             => inner.AssertAreEqual(expected, actual, message);
 
+        /// <summary>Gets or sets whether failures throw <see cref="InvalidOperationException"/> instead of failing the framework test.</summary>
+        public bool InterceptFailures { get; set; }
+
         /// <inheritdoc/>
-        public override void AssertFail(string? message) => inner.AssertFail(message);
+        public override void AssertFail(string? message)
+        {
+            if (InterceptFailures)
+                throw new InvalidOperationException(message);
+
+            inner.AssertFail(message);
+        }
 
         /// <inheritdoc/>
         public override void AssertInconclusive(string? message) => inner.AssertInconclusive(message);

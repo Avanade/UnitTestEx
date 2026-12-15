@@ -52,6 +52,6 @@ WireMock does not read GET/HEAD bodies by default; do not rely on body matchers 
 
 Run only the relevant integration selection, check prerequisites and report missing infrastructure explicitly. A passing local-emulator test does not establish deployed cloud authentication, scale or delivery guarantees.
 
-- [Aspire guide, hooks and HTTP mocking](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/aspire.md)
-- [Compiled xUnit integration examples](https://github.com/Avanade/UnitTestEx/tree/v7.0.0/tests/UnitTestEx.Aspire.Xunit.Test)
-- [Functions runtime boundary](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/azure-functions.md#proof-boundary-invocation-versus-runtime)
+- [Aspire guide, hooks and HTTP mocking](https://github.com/Avanade/UnitTestEx/blob/main/docs/aspire.md)
+- [Compiled xUnit integration examples](https://github.com/Avanade/UnitTestEx/tree/main/tests/UnitTestEx.Aspire.Xunit.Test)
+- [Functions runtime boundary](https://github.com/Avanade/UnitTestEx/blob/main/docs/azure-functions.md#proof-boundary-invocation-versus-runtime)

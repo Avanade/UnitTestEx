@@ -1,86 +1,75 @@
 using Microsoft.DurableTask;
 using Microsoft.DurableTask.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Azure.Functions.Worker;
 using System.Reflection;
-using UnitTestEx.Azure.Functions;
+using UnitTestEx.Abstractions;
 
 namespace UnitTestEx.Azure.Functions.Durable.TestHost;
 
 /// <summary>
 /// Builds an in-memory Durable Task orchestration test using the registered SDK host.
 /// </summary>
-/// <typeparam name="TEntryPoint">A type from the isolated-worker application assembly.</typeparam>
-/// <typeparam name="TSelf">The concrete FunctionTester type.</typeparam>
-public sealed class DurableTaskTestBuilder<TEntryPoint, TSelf> where TEntryPoint : class where TSelf : FunctionTesterBase<TEntryPoint, TSelf>
+/// <typeparam name="TEntryPoint">The compatibility application marker type.</typeparam>
+/// <typeparam name="TSelf">The concrete application tester type.</typeparam>
+public sealed class DurableTaskTestBuilder<TEntryPoint, TSelf> where TEntryPoint : class where TSelf : TesterBase<TSelf>
 {
-    private readonly FunctionTesterBase<TEntryPoint, TSelf> _functionTester;
+    private readonly TesterBase<TSelf> _tester;
     private readonly Action<DurableTaskRegistry> _configureRegistry;
     private readonly Action<IServiceCollection>? _configureServices;
     private readonly DurableTaskDiscovery? _discoveredActivities;
 
-    /// <summary>Initializes a builder for a FunctionTester and optional host configuration.</summary>
-    /// <param name="functionTester">The owning FunctionTester.</param>
+    /// <summary>Initializes a builder for an application tester and optional host configuration.</summary>
+    /// <param name="tester">The owning application tester.</param>
     /// <param name="configureRegistry">The initial SDK registry configuration.</param>
     /// <param name="configureServices">The optional SDK host service configuration.</param>
     /// <param name="discoveredActivities">The validated activity methods from explicitly selected assemblies.</param>
-    internal DurableTaskTestBuilder(FunctionTesterBase<TEntryPoint, TSelf> functionTester, Action<DurableTaskRegistry>? configureRegistry = null, Action<IServiceCollection>? configureServices = null,
+    internal DurableTaskTestBuilder(TesterBase<TSelf> tester, Action<DurableTaskRegistry>? configureRegistry = null, Action<IServiceCollection>? configureServices = null,
         DurableTaskDiscovery? discoveredActivities = null)
     {
-        _functionTester = functionTester ?? throw new ArgumentNullException(nameof(functionTester));
+        _tester = tester ?? throw new ArgumentNullException(nameof(tester));
         _configureRegistry = configureRegistry ?? (static _ => { });
         _configureServices = configureServices;
         _discoveredActivities = discoveredActivities;
     }
 
-    /// <summary>Discovers Functions activities and orchestrations only in the parent FunctionTester's entry-point assembly.</summary>
+    /// <summary>Discovers Durable activities and orchestrations only in the tester's application assembly.</summary>
     /// <returns>A builder with discovered handlers; explicit registrations take precedence.</returns>
-    public DurableTaskTestBuilder<TEntryPoint, TSelf> WithSelfDiscovery() => WithSelfDiscovery<TEntryPoint>();
+    public DurableTaskTestBuilder<TEntryPoint, TSelf> WithSelfDiscovery() => WithSelfDiscovery(DurableTaskTesterExtensions.GetApplicationAssembly(_tester));
 
-    /// <summary>Discovers Functions activities and orchestrations only in the specified marker type's assembly, without scanning referenced assemblies.</summary>
+    /// <summary>Discovers Durable activities and orchestrations only in the specified marker type's assembly, without scanning referenced assemblies.</summary>
     /// <typeparam name="T">A type identifying the assembly to scan.</typeparam>
     /// <returns>A builder with the additional handlers; repeated discovery is idempotent and explicit registrations take precedence.</returns>
     /// <exception cref="InvalidOperationException">Two different discovered methods of the same kind have the same Function name.</exception>
     /// <exception cref="NotSupportedException">A discovered method has an unsupported signature.</exception>
-    public DurableTaskTestBuilder<TEntryPoint, TSelf> WithSelfDiscovery<T>()
+    public DurableTaskTestBuilder<TEntryPoint, TSelf> WithSelfDiscovery<T>() => WithSelfDiscovery(typeof(T).Assembly);
+
+    /// <summary>Scans a selected assembly and preserves the optional host-specific discovery adapter.</summary>
+    private DurableTaskTestBuilder<TEntryPoint, TSelf> WithSelfDiscovery(Assembly assembly)
     {
         var discovery = _discoveredActivities?.Copy() ?? new DurableTaskDiscovery();
-        foreach (MethodInfo method in typeof(T).Assembly.GetTypes().SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)))
-        {
-            FunctionAttribute? function = method.GetCustomAttribute<FunctionAttribute>();
-            if (function is null)
-                continue;
+        discovery.Scan(assembly);
+        return new DurableTaskTestBuilder<TEntryPoint, TSelf>(_tester, _configureRegistry, _configureServices, discovery);
+    }
 
-            bool activity = method.GetParameters().Any(DiscoveredDurableTaskActivity.IsActivityInput);
-            bool orchestration = method.GetParameters().Any(DiscoveredDurableTaskOrchestrator.IsOrchestrationInput);
-            if (!activity && !orchestration)
-                continue;
-            if (activity && orchestration)
-                throw new NotSupportedException($"Discovered function '{function.Name}' cannot be both an activity and an orchestration.");
-            ArgumentException.ThrowIfNullOrWhiteSpace(function.Name);
-            if (activity)
-            {
-                if (discovery.Activities.TryGetValue(function.Name, out var existing))
-                {
-                    if (existing.Method == method)
-                        continue;
-                    throw new InvalidOperationException($"Discovered activity name '{function.Name}' is used by both '{existing.Method.DeclaringType?.FullName}.{existing.Method.Name}' and '{method.DeclaringType?.FullName}.{method.Name}'.");
-                }
-                discovery.Activities.Add(function.Name, new DiscoveredDurableTaskActivity(method));
-            }
-            else
-            {
-                if (discovery.Orchestrators.TryGetValue(function.Name, out var existing))
-                {
-                    if (existing.Method == method)
-                        continue;
-                    throw new InvalidOperationException($"Discovered orchestration name '{function.Name}' is used by both '{existing.Method.DeclaringType?.FullName}.{existing.Method.Name}' and '{method.DeclaringType?.FullName}.{method.Name}'.");
-                }
-                discovery.Orchestrators.Add(function.Name, new DiscoveredDurableTaskOrchestrator(method));
-            }
-        }
+    /// <summary>Selects a registered or discovered class-based orchestration by SDK name.</summary>
+    /// <typeparam name="TInput">The orchestration input type.</typeparam>
+    /// <typeparam name="TOutput">The orchestration output type.</typeparam>
+    /// <param name="name">The registry name to schedule.</param>
+    /// <returns>A builder for overriding activities and starting the orchestration.</returns>
+    public DurableTaskOrchestrationTestBuilder<TEntryPoint, TSelf, TInput, TOutput> Orchestrator<TInput, TOutput>(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return new(_tester, name, _configureRegistry, _configureServices, discoveredActivities: _discoveredActivities);
+    }
 
-        return new DurableTaskTestBuilder<TEntryPoint, TSelf>(_functionTester, _configureRegistry, _configureServices, discovery);
+    /// <summary>Selects a registered or discovered no-input orchestration by SDK name.</summary>
+    /// <typeparam name="TOutput">The orchestration output type.</typeparam>
+    /// <param name="name">The registry name to schedule.</param>
+    /// <returns>A builder for registering handlers and starting without input.</returns>
+    public DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSelf, TOutput> Orchestrator<TOutput>(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return new(_tester, name, _configureRegistry, _configureServices, discoveredActivities: _discoveredActivities);
     }
 
     /// <summary>
@@ -91,7 +80,7 @@ public sealed class DurableTaskTestBuilder<TEntryPoint, TSelf> where TEntryPoint
     public DurableTaskTestBuilder<TEntryPoint, TSelf> ConfigureHostServices(Action<IServiceCollection> configureServices)
     {
         ArgumentNullException.ThrowIfNull(configureServices);
-        return new DurableTaskTestBuilder<TEntryPoint, TSelf>(_functionTester, _configureRegistry, Combine(_configureServices, configureServices), _discoveredActivities);
+        return new DurableTaskTestBuilder<TEntryPoint, TSelf>(_tester, _configureRegistry, Combine(_configureServices, configureServices), _discoveredActivities);
     }
 
     /// <summary>Configures explicit SDK registry entries before discovered handlers are registered.</summary>
@@ -101,30 +90,40 @@ public sealed class DurableTaskTestBuilder<TEntryPoint, TSelf> where TEntryPoint
     public DurableTaskTestBuilder<TEntryPoint, TSelf> ConfigureRegistry(Action<DurableTaskRegistry> configureRegistry)
     {
         ArgumentNullException.ThrowIfNull(configureRegistry);
-        return new DurableTaskTestBuilder<TEntryPoint, TSelf>(_functionTester, Append(_configureRegistry, configureRegistry), _configureServices, _discoveredActivities);
+        return new DurableTaskTestBuilder<TEntryPoint, TSelf>(_tester, Append(_configureRegistry, configureRegistry), _configureServices, _discoveredActivities);
     }
+
+    /// <summary>Configures explicit SDK registry entries by replaying the tester host's own worker task registrations (as added via <c>AddDurableTaskWorker(...).AddTasks(...)</c>).</summary>
+    /// <param name="workerName">The worker name; defaults to the default (unnamed) worker.</param>
+    /// <returns>A new builder with the additional registry configuration.</returns>
+    /// <remarks>Equivalent to <see cref="ConfigureRegistry(Action{DurableTaskRegistry})"/> with the host's registration callback(s); these are explicit registrations and override discovered handlers with the same name.
+    /// The host's worker hosted service is not required (and is typically removed via <c>UseDurableTask()</c>).</remarks>
+    public DurableTaskTestBuilder<TEntryPoint, TSelf> ConfigureRegistryFromHost(string? workerName = null)
+        => ConfigureRegistry(registry => DurableTaskHostWorkers.ApplyHostRegistry(_tester.Services, workerName, registry));
 
     /// <summary>Starts the SDK host without scheduling an orchestration.</summary>
     /// <returns>A disposable session exposing the client for a starter function and observation of its orchestrations.</returns>
-    /// <remarks>Register handlers explicitly or opt into self-discovery before starting. The caller must dispose the session before its FunctionTester.</remarks>
+    /// <remarks>Register handlers explicitly or opt into self-discovery before starting. The caller must dispose the session before its application tester.</remarks>
     public async Task<DurableTaskTestSession> StartHostAsync()
     {
-        var discoveryRun = new DurableTaskDiscoveryRun(_functionTester.Services);
+        var discoveryRun = new DurableTaskDiscoveryRun(_tester.Services);
         DurableTaskTestHost? host = null;
         try
         {
-            host = await _functionTester.StartDurableTaskTestHostAsync(registry =>
+            host = await DurableTaskTesterExtensions.StartHostCoreAsync(_tester, registry =>
             {
-                _configureRegistry(registry);
+                discoveryRun.RegisterExplicit(registry, _configureRegistry);
                 discoveryRun.Register(registry, _discoveredActivities);
             }, _configureServices).ConfigureAwait(false);
+
             discoveryRun.SetHost(host);
-            return new DurableTaskTestSession(_functionTester, host, discoveryRun);
+            return new DurableTaskTestSession(_tester, host, discoveryRun);
         }
         catch
         {
             try { if (host is not null) await host.DisposeAsync().ConfigureAwait(false); }
             finally { await discoveryRun.DisposeAsync().ConfigureAwait(false); }
+
             throw;
         }
     }
@@ -142,7 +141,7 @@ public sealed class DurableTaskTestBuilder<TEntryPoint, TSelf> where TEntryPoint
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(orchestrator);
 
-        return new DurableTaskOrchestrationTestBuilder<TEntryPoint, TSelf, TInput, TOutput>(_functionTester, name,
+        return new DurableTaskOrchestrationTestBuilder<TEntryPoint, TSelf, TInput, TOutput>(_tester, name,
             Append(_configureRegistry, registry => registry.AddOrchestratorFuncWithTimerDiagnostics(name, orchestrator)), _configureServices, discoveredActivities: _discoveredActivities);
     }
 
@@ -173,7 +172,7 @@ public sealed class DurableTaskTestBuilder<TEntryPoint, TSelf> where TEntryPoint
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(orchestrator);
 
-        return new DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSelf, TOutput>(_functionTester, name,
+        return new DurableTaskNoInputOrchestrationTestBuilder<TEntryPoint, TSelf, TOutput>(_tester, name,
             Append(_configureRegistry, registry => registry.AddOrchestratorFuncWithTimerDiagnostics(name, orchestrator)), _configureServices, discoveredActivities: _discoveredActivities);
     }
 

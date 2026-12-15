@@ -8,7 +8,7 @@ using System.Runtime.CompilerServices;
 namespace UnitTestEx.Azure.Functions.Durable.TestHost;
 
 /// <summary>Adapts an explicitly discovered Functions activity to the SDK host without running worker bindings or middleware.</summary>
-internal sealed class DiscoveredDurableTaskActivity : ITaskActivity
+internal sealed class DiscoveredDurableTaskActivity : ITaskActivity, IDurableTaskActivityDiscovery
 {
     private readonly MethodInfo _method;
     private readonly ParameterInfo[] _parameters;
@@ -16,6 +16,7 @@ internal sealed class DiscoveredDurableTaskActivity : ITaskActivity
     private readonly Func<object?, Task<object?>> _readResult;
     private readonly int _inputIndex;
     private readonly IServiceProvider? _services;
+    private readonly DurableTaskDiscoveryRun? _lifetime;
 
     /// <summary>Initializes and validates an activity method before registering the host.</summary>
     /// <param name="method">The discovered worker activity method.</param>
@@ -52,7 +53,7 @@ internal sealed class DiscoveredDurableTaskActivity : ITaskActivity
     }
 
     /// <summary>Creates an invocation adapter bound to the application's service provider.</summary>
-    private DiscoveredDurableTaskActivity(DiscoveredDurableTaskActivity activity, IServiceProvider services)
+    private DiscoveredDurableTaskActivity(DiscoveredDurableTaskActivity activity, IServiceProvider services, DurableTaskDiscoveryRun lifetime)
     {
         _method = activity._method;
         _parameters = activity._parameters;
@@ -62,6 +63,7 @@ internal sealed class DiscoveredDurableTaskActivity : ITaskActivity
         InputType = activity.InputType;
         OutputType = activity.OutputType;
         _services = services;
+        _lifetime = lifetime;
     }
 
     /// <inheritdoc/>
@@ -73,33 +75,25 @@ internal sealed class DiscoveredDurableTaskActivity : ITaskActivity
     /// <summary>Gets the discovered method for duplicate-name validation.</summary>
     internal MethodInfo Method => _method;
 
+    /// <inheritdoc/>
+    public MemberInfo Member => _method;
+
+    /// <inheritdoc/>
+    public ITaskActivity Bind(IServiceProvider services, DurableTaskDiscoveryRun lifetime) => new DiscoveredDurableTaskActivity(this, services, lifetime);
+
     /// <summary>Recognizes the worker Durable trigger without requiring its runtime binding extension as a library dependency.</summary>
     /// <param name="parameter">The candidate activity input parameter.</param>
     /// <returns>Whether the parameter has the isolated-worker ActivityTrigger attribute.</returns>
     internal static bool IsActivityInput(ParameterInfo parameter)
         => parameter.GetCustomAttributesData().Any(attribute => attribute.AttributeType.FullName == "Microsoft.Azure.Functions.Worker.ActivityTriggerAttribute");
 
-    /// <summary>Registers discovered activities that have not been explicitly replaced.</summary>
-    /// <param name="registry">The SDK host registry containing explicit registrations.</param>
-    /// <param name="activities">The validated discovered methods, if discovery was enabled.</param>
-    /// <param name="services">The application's root provider used to create invocation scopes.</param>
-    internal static void Register(DurableTaskRegistry registry, IReadOnlyDictionary<string, DiscoveredDurableTaskActivity>? activities, IServiceProvider services)
-    {
-        if (activities is null)
-            return;
-
-        var explicitNames = registry.GetActivities().Select(activity => activity.Key.Name).ToHashSet(StringComparer.Ordinal);
-        foreach (var activity in activities)
-        {
-            if (!explicitNames.Contains(activity.Key))
-                registry.AddActivity(activity.Key, new DiscoveredDurableTaskActivity(activity.Value, services));
-        }
-    }
-
     /// <inheritdoc/>
     public async Task<object?> RunAsync(TaskActivityContext context, object? input)
     {
-        await using var scope = (_services ?? throw new InvalidOperationException("The discovered activity has not been bound to application services.")).CreateAsyncScope();
+        if (_services is null || _lifetime is null)
+            throw new InvalidOperationException("The discovered activity has not been bound to a test run.");
+
+        await using var scope = _lifetime.ResolveWhileActive(_services.CreateAsyncScope);
         object? instance = null;
         bool ownsInstance = false;
         try

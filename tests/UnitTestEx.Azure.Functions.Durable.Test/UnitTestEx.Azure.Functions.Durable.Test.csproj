@@ -26,6 +26,7 @@
     <ProjectReference Include="..\UnitTestEx.DurableFunction\UnitTestEx.DurableFunction.csproj" />
     <ProjectReference Include="..\..\src\UnitTestEx.Azure.Functions.Durable\UnitTestEx.Azure.Functions.Durable.csproj" />
     <ProjectReference Include="..\..\src\UnitTestEx.Azure.Functions\UnitTestEx.Azure.Functions.csproj" />
+    <ProjectReference Include="..\UnitTestEx.DurableFunction.Generated\UnitTestEx.DurableFunction.Generated.csproj" />
   </ItemGroup>
 
 </Project>

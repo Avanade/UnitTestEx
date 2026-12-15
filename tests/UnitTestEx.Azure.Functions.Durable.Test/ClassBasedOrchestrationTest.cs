@@ -1,6 +1,7 @@
 using Microsoft.DurableTask;
 using Microsoft.DurableTask.Client;
 using Microsoft.DurableTask.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using NUnit.Framework;
 using UnitTestEx.Azure.Functions.Durable.TestHost;
@@ -15,6 +16,24 @@ namespace UnitTestEx.Azure.Functions.Durable.Test;
 [TestFixture]
 public sealed class ClassBasedOrchestrationTest
 {
+    /// <summary>Combines SDK class discovery and Functions method discovery through the preferred fluent entry point.</summary>
+    [Test]
+    public async Task DurableTaskCombinesClassAndFunctionDiscovery()
+    {
+        using var functions = FunctionTester.Create<WorkflowActivities>();
+        await using var run = await functions.DurableTask().WithSelfDiscovery<ClassBasedEchoOrchestrator>().WithSelfDiscovery()
+            .Orchestrator<string, string>("CombinedDiscovery", async (context, input) =>
+            {
+                string value = await context.CallSubOrchestratorAsync<string>(nameof(ClassBasedEchoOrchestrator), input);
+                return await context.CallActivityAsync<string>(nameof(ActivityTransforms.NormalizeReference), value);
+            })
+            .Activity<string, string>("ClassBasedEchoActivity", (_, input) => $"processed:{input}")
+            .StartAsync("value");
+
+        await run.WaitForCompletionAsync(assert: result => result.AssertCompleted().AssertOutput("PROCESSED:VALUE"));
+        run.Verify();
+    }
+
     /// <summary>Registers and runs a typed TaskOrchestrator through the host's public registry API.</summary>
     [Test]
     public async Task ExecutesTypedTaskOrchestrator()
@@ -95,6 +114,47 @@ public sealed class ClassBasedOrchestrationTest
         result.AssertFailed().AssertFailureCausedBy<WorkflowRejectedException>();
         Assert.That(result.FailureDetails?.InnerFailure?.ErrorMessage, Is.EqualTo("Class-based failure for request-1."));
         run.Verify();
+    }
+
+    /// <summary>Explicitly registered activities still resolve dependencies registered only in the SDK host's services (the 7.0 behavior), as a fallback after the application's services.</summary>
+    /// <param name="fluent">Whether to use the fluent builder's 'ConfigureHostServices'/'ConfigureRegistry' rather than the low-level host API.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task RegistryActivityResolvesHostOnlyService(bool fluent)
+    {
+        using var functions = FunctionTester.Create<WorkflowActivities>();
+        static void Register(DurableTaskRegistry registry)
+        {
+            registry.AddOrchestratorFunc<string, string>("HostServiceFlow", (context, input) => context.CallActivityAsync<string>(nameof(HostServiceActivity), input));
+            registry.AddActivity<HostServiceActivity>();
+        }
+
+        static void ConfigureHost(IServiceCollection services) => services.AddSingleton(new HostOnlyService("host"));
+
+        if (fluent)
+        {
+            await using var run = await functions.DurableTask().ConfigureHostServices(ConfigureHost).ConfigureRegistry(Register).StartHostAsync();
+            string id = await run.Client.ScheduleNewOrchestrationInstanceAsync("HostServiceFlow", "value");
+            var state = await run.Client.WaitForInstanceCompletionAsync(id, getInputsAndOutputs: true).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(state.ReadOutputAs<string>(), Is.EqualTo("host1:value"), state.FailureDetails?.ToString());
+            return;
+        }
+
+        await using var host = await functions.StartDurableTaskTestHostAsync(Register, ConfigureHost);
+        string instanceId = await host.Client.ScheduleNewOrchestrationInstanceAsync("HostServiceFlow", "value");
+        var metadata = await host.Client.WaitForInstanceCompletionAsync(instanceId, getInputsAndOutputs: true).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.That(metadata.ReadOutputAs<string>(), Is.EqualTo("host1:value"), metadata.FailureDetails?.ToString());
+    }
+
+    /// <summary>A service registered only in the SDK host's services.</summary>
+    /// <param name="Prefix">The output prefix.</param>
+    public sealed record HostOnlyService(string Prefix);
+
+    /// <summary>An activity depending on a service, and a service collection, registered only in the SDK host's services.</summary>
+    private sealed class HostServiceActivity(HostOnlyService service, IEnumerable<HostOnlyService> all) : TaskActivity<string, string>
+    {
+        /// <inheritdoc/>
+        public override Task<string> RunAsync(TaskActivityContext context, string input) => Task.FromResult($"{service.Prefix}{all.Count()}:{input}");
     }
 
     /// <summary>Registers a typed child through both input and no-input parent builders.</summary>

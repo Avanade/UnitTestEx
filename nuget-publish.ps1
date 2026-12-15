@@ -60,6 +60,7 @@ param(
         "src\UnitTestEx",
         "src\UnitTestEx.Aspire",
         "src\UnitTestEx.Azure.Functions",
+        "src\UnitTestEx.DurableTask",
         "src\UnitTestEx.Azure.Functions.Durable")
     )
 

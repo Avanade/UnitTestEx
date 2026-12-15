@@ -1,6 +1,6 @@
 # UnitTestEx.Aspire
 
-Real multi-process .NET Aspire integration testing with resource readiness, HTTP helpers, captured resource logs and external HTTP mocking. Package version **7.0.0**, with core UnitTestEx as a dependency.
+Real multi-process .NET Aspire integration testing with resource readiness, HTTP helpers, captured resource logs and external HTTP mocking. Core UnitTestEx is a dependency.
 
 ## Quick start
 
@@ -21,8 +21,8 @@ For xUnit pass `output: output` or establish ambient `UnitTestBase` context. Une
 
 ## AI assistance and documentation
 
-The package includes `skills/unittestex-aspire/SKILL.md`. See [discovery and optional installation](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/ai-support.md); installation into a consumer repository is explicit.
+The package includes `skills/unittestex-aspire/SKILL.md`. See [discovery and optional installation](https://github.com/Avanade/UnitTestEx/blob/main/docs/ai-support.md); installation into a consumer repository is explicit.
 
-- [Aspire guide, lifecycle and mocking](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/aspire.md)
-- [Compiled integration examples](https://github.com/Avanade/UnitTestEx/tree/v7.0.0/tests/UnitTestEx.Aspire.Xunit.Test)
-- [Functions runtime versus invocation](https://github.com/Avanade/UnitTestEx/blob/v7.0.0/docs/azure-functions.md#proof-boundary-invocation-versus-runtime)
+- [Aspire guide, lifecycle and mocking](https://github.com/Avanade/UnitTestEx/blob/main/docs/aspire.md)
+- [Compiled integration examples](https://github.com/Avanade/UnitTestEx/tree/main/tests/UnitTestEx.Aspire.Xunit.Test)
+- [Functions runtime versus invocation](https://github.com/Avanade/UnitTestEx/blob/main/docs/azure-functions.md#proof-boundary-invocation-versus-runtime)

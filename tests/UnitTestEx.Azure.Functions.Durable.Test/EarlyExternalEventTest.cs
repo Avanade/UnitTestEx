@@ -1,6 +1,7 @@
 using Microsoft.DurableTask;
 using Microsoft.DurableTask.Client;
 using Microsoft.DurableTask.Testing;
+using UnitTestEx.Azure.Functions.Durable.TestHost;
 using NUnit.Framework;
 using UnitTestEx.DurableFunction;
 
@@ -22,7 +23,7 @@ public sealed class EarlyExternalEventTest
 
         try
         {
-            host = await DurableTaskTestHost.StartAsync(registry =>
+            host = await DurableTaskTestHostFactory.StartAsync(registry =>
             {
                 registry.AddOrchestratorFunc<string, ApprovalDecision>(
                     "EarlyEventOrchestration",
@@ -71,7 +72,7 @@ public sealed class EarlyExternalEventTest
 
         try
         {
-            host = await DurableTaskTestHost.StartAsync(registry =>
+            host = await DurableTaskTestHostFactory.StartAsync(registry =>
             {
                 registry.AddOrchestratorFunc<string, string>(
                     "MultipleEarlyEventOrchestration",

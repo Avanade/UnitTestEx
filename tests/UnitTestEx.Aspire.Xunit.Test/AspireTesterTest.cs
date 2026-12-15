@@ -335,7 +335,23 @@ namespace UnitTestEx.Aspire.Xunit.Test
 
             await tester.WaitForResourceAsync("api");
 
-            var ex = Assert.Throws<XunitException>(() => tester.Http("api").Run(HttpMethod.Get, "Person/test/log/error"));
+            using (var client = ((IHttpClientSource)tester).CreateHttpClient("api"))
+            {
+                using var response = await client.GetAsync("Person/test/log/error");
+                response.EnsureSuccessStatusCode();
+            }
+
+            await tester.EventuallyAsync(
+                _ =>
+                {
+                    try { tester.AssertLogContains("Simulated error log entry.", "api"); }
+                    catch (XunitException) { return Task.FromResult(false); }
+                    return Task.FromResult(true);
+                },
+                logCaptured => logCaptured,
+                timeout: TimeSpan.FromSeconds(10));
+
+            var ex = Assert.Throws<XunitException>(() => tester.Checkpoint("Final log check."));
             Assert.Contains("Simulated error log entry.", ex.Message);
         }
 
