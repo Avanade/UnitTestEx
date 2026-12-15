@@ -87,7 +87,7 @@ Real tasks resolve services from **the tester's application provider**, includin
 
 Caller-created task instances supplied to typed fluent overloads remain caller-owned.
 
-`ConfigureHostServices(...)` and `StartDurableTaskTestHostAsync(configure, configureServices)` configure the **separate SDK host**. Those registrations do not replace application services. The SDK host's captured logging uses the tester's `ILoggerFactory`. Orchestration code should use `context.CreateReplaySafeLogger(...)`; injection does not make arbitrary I/O or logging deterministic.
+`ConfigureHostServices(...)` and `StartDurableTaskTestHostAsync(configure, configureServices)` configure the **separate SDK host**. Those registrations do not replace application services; however, explicitly registered activities (`ConfigureRegistry`/`AddActivity<T>()`) resolve dependencies the application does not provide from the SDK host's invocation services, as they would without UnitTestEx. The SDK host's captured logging uses the tester's `ILoggerFactory`. Orchestration code should use `context.CreateReplaySafeLogger(...)`; injection does not make arbitrary I/O or logging deterministic.
 
 Dispose runs before the tester. A directly started SDK host owns its adapted scopes and must also be disposed before the tester.
 

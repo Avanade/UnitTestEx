@@ -6,17 +6,22 @@ namespace UnitTestEx.Azure.Functions.Durable.TestHost;
 internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
 {
     private readonly AsyncServiceScope _scope;
+    private readonly IServiceProvider? _fallback;
     private bool _owned;
     private object? _instance;
     private int _disposed;
 
-    /// <summary>Creates a task through the SDK registration factory using an application scope.</summary>
-    internal ScopedDurableTaskInstance(IServiceProvider services) => _scope = services.CreateAsyncScope();
+    /// <summary>Creates a task through the SDK registration factory using an application scope, falling back to the optional SDK host invocation services for services the application does not provide.</summary>
+    internal ScopedDurableTaskInstance(IServiceProvider services, IServiceProvider? fallback = null)
+    {
+        _scope = services.CreateAsyncScope();
+        _fallback = fallback;
+    }
 
     /// <summary>Resolves the task after its scope has been registered for asynchronous cleanup, including failed construction.</summary>
     internal void Initialize(Func<IServiceProvider, object> factory, bool ownsInstance)
     {
-        var provider = new TrackingProvider(_scope.ServiceProvider);
+        var provider = new TrackingProvider(_scope.ServiceProvider, _fallback);
         _instance = factory(provider);
         _owned = ownsInstance && !provider.Resolved.Contains(_instance);
     }
@@ -40,23 +45,49 @@ internal sealed class ScopedDurableTaskInstance : IAsyncDisposable
         finally { await _scope.DisposeAsync().ConfigureAwait(false); }
     }
 
-    /// <summary>Tracks provider-owned instances (including collection elements and keyed services) without resolving a service twice.</summary>
-    private sealed class TrackingProvider(IServiceProvider inner) : IServiceProvider, IKeyedServiceProvider
+    /// <summary>Tracks provider-owned instances (including collection elements and keyed services) without resolving a service twice; services the application does not provide resolve from the optional fallback.</summary>
+    private sealed class TrackingProvider(IServiceProvider inner, IServiceProvider? fallback) : IServiceProvider, IKeyedServiceProvider, IServiceProviderIsKeyedService
     {
         /// <summary>Gets the objects returned directly by the application provider.</summary>
         internal HashSet<object> Resolved { get; } = new(ReferenceEqualityComparer.Instance);
 
         /// <inheritdoc/>
-        /// <remarks>Returns this tracking provider for <see cref="IServiceProvider"/>/<see cref="IKeyedServiceProvider"/> so that resolutions made through it remain tracked.</remarks>
-        public object? GetService(Type serviceType) => serviceType == typeof(IServiceProvider) || serviceType == typeof(IKeyedServiceProvider) ? this : Track(serviceType, inner.GetService(serviceType));
+        /// <remarks>Returns this tracking provider for <see cref="IServiceProvider"/>/<see cref="IKeyedServiceProvider"/> so that resolutions made through it remain tracked; with a fallback, also answers service-availability queries across both providers.</remarks>
+        public object? GetService(Type serviceType)
+        {
+            if (serviceType == typeof(IServiceProvider) || serviceType == typeof(IKeyedServiceProvider))
+                return this;
+
+            if (fallback is not null && (serviceType == typeof(IServiceProviderIsService) || serviceType == typeof(IServiceProviderIsKeyedService)))
+                return this;
+
+            return Track(serviceType, inner.GetService(serviceType) ?? fallback?.GetService(serviceType));
+        }
 
         /// <inheritdoc/>
         public object? GetKeyedService(Type serviceType, object? serviceKey)
-            => Track(serviceType, (inner as IKeyedServiceProvider ?? throw new InvalidOperationException("The application service provider does not support keyed services.")).GetKeyedService(serviceType, serviceKey));
+            => Track(serviceType, Keyed(inner).GetKeyedService(serviceType, serviceKey) ?? (fallback as IKeyedServiceProvider)?.GetKeyedService(serviceType, serviceKey));
 
         /// <inheritdoc/>
         public object GetRequiredKeyedService(Type serviceType, object? serviceKey)
-            => Track(serviceType, (inner as IKeyedServiceProvider ?? throw new InvalidOperationException("The application service provider does not support keyed services.")).GetRequiredKeyedService(serviceType, serviceKey))!;
+            => GetKeyedService(serviceType, serviceKey) ?? Track(serviceType, Keyed(inner).GetRequiredKeyedService(serviceType, serviceKey))!;
+
+        /// <inheritdoc/>
+        public bool IsService(Type serviceType) => IsService(inner, serviceType) || (fallback is not null && IsService(fallback, serviceType));
+
+        /// <inheritdoc/>
+        public bool IsKeyedService(Type serviceType, object? serviceKey) => IsKeyedService(inner, serviceType, serviceKey) || (fallback is not null && IsKeyedService(fallback, serviceType, serviceKey));
+
+        /// <summary>Gets the application provider's keyed services.</summary>
+        private static IKeyedServiceProvider Keyed(IServiceProvider provider)
+            => provider as IKeyedServiceProvider ?? throw new InvalidOperationException("The application service provider does not support keyed services.");
+
+        /// <summary>Determines whether a provider can resolve a service; a provider without the capability is assumed to (matching its unwrapped behavior).</summary>
+        private static bool IsService(IServiceProvider provider, Type serviceType) => provider.GetService(typeof(IServiceProviderIsService)) is not IServiceProviderIsService check || check.IsService(serviceType);
+
+        /// <summary>Determines whether a provider can resolve a keyed service; a provider without the capability is assumed to.</summary>
+        private static bool IsKeyedService(IServiceProvider provider, Type serviceType, object? serviceKey)
+            => provider.GetService(typeof(IServiceProviderIsKeyedService)) is not IServiceProviderIsKeyedService check || check.IsKeyedService(serviceType, serviceKey);
 
         /// <summary>Records a resolved service, and each element of a resolved <see cref="IEnumerable{T}"/>, as provider-owned.</summary>
         private object? Track(Type serviceType, object? service)

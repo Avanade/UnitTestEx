@@ -102,12 +102,12 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
     private readonly HashSet<ScopedDurableTaskInstance> _activeInstances = [];
     private readonly List<Task> _pendingDisposals = [];
 
-    /// <summary>Creates and tracks an SDK-factory task in an application scope; a failed construction releases its scope immediately.</summary>
-    internal ScopedDurableTaskInstance CreateInstance(Func<IServiceProvider, object> factory, bool ownsInstance = true)
+    /// <summary>Creates and tracks an SDK-factory task in an application scope (with optional fallback services); a failed construction releases its scope immediately.</summary>
+    internal ScopedDurableTaskInstance CreateInstance(Func<IServiceProvider, object> factory, bool ownsInstance = true, IServiceProvider? fallbackServices = null)
     {
         lock (_sync)
         {
-            var instance = new ScopedDurableTaskInstance(applicationServices);
+            var instance = new ScopedDurableTaskInstance(applicationServices, fallbackServices);
             _factoryInstances.Add(instance);
             try
             {
@@ -160,7 +160,7 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
         {
             bool owned = GetSdkRegistrationTarget(factory)?.GetType().GetField("activity", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is null;
             if (version is null)
-                registry.AddActivity(name, _ => new RegistryDurableTaskActivity(factory, this, owned));
+                registry.AddActivity(name, provider => new RegistryDurableTaskActivity(factory, this, owned, provider));
             else
                 registry.AddActivity(name, new TaskVersion(version), () => new RegistryDurableTaskActivity(factory, this, owned));
         }
