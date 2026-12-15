@@ -78,15 +78,9 @@ public static class DurableTaskTesterExtensions
         }
     }
 
-    /// <summary>Starts a host whose caller already owns the application task scopes.</summary>
+    /// <summary>Starts a host whose caller already owns the application task scopes, on a free port (see <see cref="DurableTaskTestHostFactory"/>).</summary>
     internal static Task<DurableTaskTestHost> StartHostCoreAsync(TesterBase tester, Action<DurableTaskRegistry> configure, Action<IServiceCollection>? configureServices = null)
-    {
-        return DurableTaskTestHost.StartAsync(configure, new DurableTaskTestHostOptions
-        {
-            LoggerFactory = tester.Services.GetRequiredService<ILoggerFactory>(),
-            ConfigureServices = configureServices
-        });
-    }
+        => DurableTaskTestHostFactory.StartAsync(configure, new DurableTaskTestHostOptions { LoggerFactory = tester.Services.GetRequiredService<ILoggerFactory>(), ConfigureServices = configureServices });
 
     /// <summary>Finds the application marker from the tester's entry-point-aware base, without scanning referenced assemblies.</summary>
     internal static Assembly GetApplicationAssembly(TesterBase tester)

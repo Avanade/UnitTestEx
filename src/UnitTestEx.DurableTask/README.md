@@ -2,7 +2,7 @@
 
 Host-neutral **preview** in-memory Durable Task testing for `GenericTester`, `ApiTester` and their `WithGenericTester<T>` / `WithApiTester<T>` fixtures. Use the matching regular UnitTestEx version (this package adds a `-preview` suffix). No `Microsoft.Azure.Functions.*` dependency is required.
 
-The package pins Microsoft's preview `Microsoft.DurableTask.InProcessTestHost` exactly, and Abstractions, Worker and Client exactly to one aligned version (see this package's dependencies). Worker/Client alignment is required for binary compatibility with Abstractions. This is a non-exhaustive preview; upstream or facade APIs can change between preview releases.
+The package pins Microsoft's preview `Microsoft.DurableTask.InProcessTestHost` exactly, and sets a minimum version for Abstractions, Worker and Client (see this package's dependencies) so newer SDK releases can be used. An unsupported SDK registration shape fails explicitly. This is a non-exhaustive preview; upstream or facade APIs can change between preview releases.
 
 ## Quick start
 
@@ -35,6 +35,8 @@ Real activities use a fresh async application scope per invocation. Orchestrator
 `StartHostAsync()` returns a session with `Client` and `Observe<TOutput>(id)`. Runs expose `RaiseEventAsync(name, payload)`, `WaitForCustomStatusAsync(predicate)` and `WaitForStateAsync(state)`; session equivalents accept an instance ID. Waits are bounded and default to five seconds. Activity mocks/scripted responses, invocation verification and managed log/failure diagnostics are shared with the Functions facade.
 
 SDK timers and retries use **wall-clock time**: pass short timeouts through orchestration input for timer/event tests. The separate virtual-time context tests narrow method-level timer/event logic, not SDK history/replay or activities/children.
+
+When using Microsoft's `DurableTaskTestHost` directly, start it with `DurableTaskTestHostFactory.StartAsync(...)`; it binds a free port rather than the upstream host's random, unchecked port, which collides under parallel load.
 
 SDK-host success does not prove DTS, Functions worker, serializer, transport or backend parity. Use real-worker/backend integration for those claims. Buffered-event preservation across `ContinueAsNew` is unsupported by the pinned host.
 

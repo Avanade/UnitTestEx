@@ -34,6 +34,8 @@ Wait for `run.WaitForCustomStatusAsync(metadata => ...)` or `run.WaitForStateAsy
 
 Use short **input-supplied** timer delays for `WaitForExternalEvent` / durable-timer `WhenAny` branches. SDK timers and retry delays use wall-clock time; never claim the separate `VirtualTimeOrchestrationContext` advances the SDK host.
 
+If using Microsoft's `DurableTaskTestHost` directly, start it with `DurableTaskTestHostFactory.StartAsync(configure, options)`, never `DurableTaskTestHost.StartAsync(...)` without a port (its random port collides under parallel load).
+
 ## Mocks, assertions and boundaries
 
 Use `ActivityMock.ByMatch` for concurrent fan-out; `ActivityMock.InOrder` is handler arrival order, not guaranteed orchestration scheduling order. `ActivityResponse.Match` / `.Next` script responses; `.Pending()` awaits release, `.After(...)` uses real time. Bound invocation/release waits. Mocked activity bodies are not tested.

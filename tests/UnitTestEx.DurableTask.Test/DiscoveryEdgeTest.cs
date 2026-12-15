@@ -10,6 +10,24 @@ namespace UnitTestEx.DurableTask.Test;
 [TestFixture]
 public sealed class DiscoveryEdgeTest
 {
+    /// <summary>Canary for the referenced SDK: orchestrators registered by type (which the SDK constructs parameterlessly) are adapted to constructor injection for both registry overloads.</summary>
+    /// <param name="byGeneric">Whether to use 'AddOrchestrator&lt;T&gt;()' rather than 'AddOrchestrator(name, Type)'.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task TypeRegisteredOrchestratorUsesInjection(bool byGeneric)
+    {
+        using var tester = GenericTester.Create<DurableEntryPoint>();
+        await using var run = await tester.DurableTask()
+            .ConfigureRegistry(registry => (byGeneric ? registry.AddOrchestrator<ScopedOrchestrator>() : registry.AddOrchestrator("ScopedFlow", typeof(ScopedOrchestrator))).AddActivity<ScopedActivity>())
+            .Orchestrator<FlowInput, string>("ScopedFlow")
+            .Activity<string, string>("MockWork", (_, _) => "canary")
+            .StartAsync(new FlowInput("work", TimeSpan.FromMilliseconds(50)));
+
+        var result = await run.WaitForCompletionAsync();
+        result.AssertCompleted();
+        Assert.That(result.Output, Does.EndWith("|canary|timeout"));
+    }
+
     /// <summary>Rejects abstract or open generic task types before starting an SDK host.</summary>
     /// <param name="abstractType">Whether to create an abstract type rather than an open generic type.</param>
     [TestCase(true)]

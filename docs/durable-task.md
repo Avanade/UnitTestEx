@@ -2,7 +2,7 @@
 
 The `UnitTestEx.DurableTask` preview package adds in-memory Durable Task testing to all `TesterBase<TSelf>` application testers, including `GenericTester`, `ApiTester`, `WithGenericTester<TEntryPoint>` and `WithApiTester<Program>`. It has no `Microsoft.Azure.Functions.*` dependency. For Functions methods, add the thin [`UnitTestEx.Azure.Functions.Durable` facade](./azure-durable-functions.md), also preview.
 
-Both Durable packages remain non-exhaustive previews, versioned as the regular UnitTestEx version with a `-preview` suffix; use matching versions of the other UnitTestEx packages. Libraries target **net8.0/net9.0/net10.0/net11.0**. Microsoft's preview `Microsoft.DurableTask.InProcessTestHost` is pinned **exactly**; Abstractions, Worker and Client are pinned exactly to one aligned version to avoid binary incompatibility.
+Both Durable packages remain non-exhaustive previews, versioned as the regular UnitTestEx version with a `-preview` suffix; use matching versions of the other UnitTestEx packages. Libraries target **net8.0/net9.0/net10.0/net11.0**. Microsoft's preview `Microsoft.DurableTask.InProcessTestHost` is pinned **exactly**; Abstractions, Worker and Client have a **minimum** version (see the package dependencies), so applications can use newer SDK releases; the minimum lifts the host's older, binary-incompatible transitive SDK selection. If a newer SDK changes the registration shape that UnitTestEx adapts for injected orchestrators, the orchestration fails with an explicit incompatibility error rather than an obscure construction failure.
 
 ## Register and run SDK task classes
 
@@ -88,6 +88,8 @@ Caller-created task instances supplied to typed fluent overloads remain caller-o
 `ConfigureHostServices(...)` and `StartDurableTaskTestHostAsync(configure, configureServices)` configure the **separate SDK host**. Those registrations do not replace application services. The SDK host's captured logging uses the tester's `ILoggerFactory`. Orchestration code should use `context.CreateReplaySafeLogger(...)`; injection does not make arbitrary I/O or logging deterministic.
 
 Dispose runs before the tester. A directly started SDK host owns its adapted scopes and must also be disposed before the tester.
+
+All UnitTestEx-started hosts bind an OS-assigned free port. When using Microsoft's `DurableTaskTestHost` directly, start it with `DurableTaskTestHostFactory.StartAsync(configure, options)` instead of `DurableTaskTestHost.StartAsync(...)`: without an explicit port the upstream host binds a random, unchecked port that intermittently fails with "address already in use" when many hosts start in parallel. An explicit `options.Port` is used as-is.
 
 ## Events, status and timer races
 

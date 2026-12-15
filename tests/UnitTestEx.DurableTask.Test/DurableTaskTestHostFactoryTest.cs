@@ -1,0 +1,28 @@
+using Microsoft.DurableTask.Testing;
+using NUnit.Framework;
+using UnitTestEx.Azure.Functions.Durable.TestHost;
+
+namespace UnitTestEx.DurableTask.Test;
+
+/// <summary>Verifies the upstream host is started on free ports rather than its random, unchecked port.</summary>
+[TestFixture]
+public sealed class DurableTaskTestHostFactoryTest
+{
+    /// <summary>Many concurrently started hosts each bind a distinct assigned port.</summary>
+    [Test]
+    public async Task ParallelStartsUseDistinctFreePorts()
+    {
+        var options = Enumerable.Range(0, 20).Select(_ => new DurableTaskTestHostOptions()).ToArray();
+        var hosts = await Task.WhenAll(options.Select(o => DurableTaskTestHostFactory.StartAsync(registry => registry.AddOrchestratorFunc<string>("Noop", _ => "ok"), o)));
+        try
+        {
+            Assert.That(options.Select(o => o.Port), Is.All.Not.Null);
+            Assert.That(options.Select(o => o.Port), Is.Unique);
+        }
+        finally
+        {
+            foreach (var host in hosts)
+                await host.DisposeAsync();
+        }
+    }
+}

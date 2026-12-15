@@ -164,7 +164,9 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
         foreach (var item in configured.GetOrchestrators())
         {
             Type? type = GetSdkOrchestratorType(item.Value);
-            Func<IServiceProvider, ITaskOrchestrator> factory = type is null ? item.Value : provider => (ITaskOrchestrator)ActivatorUtilities.GetServiceOrCreateInstance(provider, type);
+            Func<IServiceProvider, ITaskOrchestrator> factory = type is not null ? provider => (ITaskOrchestrator)ActivatorUtilities.GetServiceOrCreateInstance(provider, type)
+                : GetSdkRegistrationTarget(item.Value) is null ? item.Value : UnadaptedSdkFactory(item.Key, item.Value);
+            
             bool owned = GetSdkRegistrationTarget(item.Value)?.GetType().GetField("orchestrator", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is null;
             var orchestrator = new RegistryDurableTaskOrchestrator(factory, this, owned);
             registry.AddOrchestrator(item.Key, () => orchestrator.Create());
@@ -174,7 +176,7 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
             registry.AddEntity(item.Key, item.Value);
     }
 
-    /// <summary>Reads the pinned SDK's default type registration without invoking its parameterless-only factory.</summary>
+    /// <summary>Reads the SDK's default type registration without invoking its parameterless-only factory.</summary>
     /// <remarks>The SDK exposes factories, not registered types. Inspect only its own known factory/type captures; user factories remain untouched.</remarks>
     private static Type? GetSdkOrchestratorType(Func<IServiceProvider, ITaskOrchestrator> factory)
     {
@@ -182,6 +184,20 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
         return target?.GetType().GetField("type", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(target) is Type type
             && typeof(ITaskOrchestrator).IsAssignableFrom(type) ? type : null;
     }
+
+    /// <summary>Wraps an SDK-created orchestrator registration whose type could not be recovered, so a parameterless-construction failure explains the SDK incompatibility rather than surfacing an obscure <see cref="MissingMethodException"/>.</summary>
+    private static Func<IServiceProvider, ITaskOrchestrator> UnadaptedSdkFactory(TaskName name, Func<IServiceProvider, ITaskOrchestrator> factory) => provider =>
+    {
+        try
+        {
+            return factory(provider);
+        }
+        catch (MissingMethodException ex)
+        {
+            throw new InvalidOperationException($"Orchestrator '{name}' is registered by type, but this UnitTestEx version could not adapt the registration of Microsoft.DurableTask.Abstractions {typeof(DurableTaskRegistry).Assembly.GetName().Version} "
+                + "to construct it with dependency injection. Use WithSelfDiscovery(), register an explicit factory, or use a UnitTestEx version supporting this SDK.", ex);
+        }
+    };
 
     /// <summary>Unwraps only the pinned SDK's registry captures, never inspecting custom user-factory targets.</summary>
     private static object? GetSdkRegistrationTarget(Delegate factory)
@@ -273,6 +289,7 @@ internal sealed class DurableTaskDiscoveryRun(IServiceProvider applicationServic
             try { await instance.DisposeAsync().ConfigureAwait(false); }
             catch (Exception error) { (errors ??= []).Add(error); }
         }
+
         foreach (var item in _instances.Values.Reverse())
         {
             try

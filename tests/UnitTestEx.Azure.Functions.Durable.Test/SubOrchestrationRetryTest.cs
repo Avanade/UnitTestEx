@@ -24,7 +24,7 @@ public sealed class SubOrchestrationRetryTest
 
         try
         {
-            host = await DurableTaskTestHost.StartAsync(registry =>
+            host = await DurableTaskTestHostFactory.StartAsync(registry =>
             {
                 registry.AddOrchestratorFunc<string, string>(
                     "RetryingChildParent",

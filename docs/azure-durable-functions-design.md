@@ -21,7 +21,7 @@ The fluent SDK-host facade is the primary orchestration-testing API. The method-
 
 The Functions facade references `UnitTestEx.Azure.Functions` and `UnitTestEx.DurableTask` in one direction. Ordinary Functions testing does not acquire Durable dependencies; the host-neutral package has no Functions dependency. Both Durable testing modes share the host-neutral dependency graph.
 
-The host-neutral project pins Microsoft's preview `Microsoft.DurableTask.InProcessTestHost` **exactly**, with Abstractions, Worker and Client pinned exactly to one aligned version (see the project file). The integration remains preview because the upstream host is preview; breaking changes may occur between releases.
+The host-neutral project pins Microsoft's preview `Microsoft.DurableTask.InProcessTestHost` **exactly**, with a minimum version for Abstractions, Worker and Client (see the project file); newer SDK releases are permitted and an unsupported registration shape fails explicitly. The integration remains preview because the upstream host is preview; breaking changes may occur between releases.
 
 Both Durable projects set `PackageVersion` to `$(Version)-preview` after importing `Common.targets`. Numeric assembly versions and regular dependency references retain the shared version, so a base version `X.Y.Z` produces Durable packages at `X.Y.Z-preview` and regular packages at `X.Y.Z`.
 

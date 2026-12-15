@@ -1,6 +1,7 @@
 using Microsoft.DurableTask;
 using Microsoft.DurableTask.Client;
 using Microsoft.DurableTask.Testing;
+using UnitTestEx.Azure.Functions.Durable.TestHost;
 using NUnit.Framework;
 
 namespace UnitTestEx.Azure.Functions.Durable.Test;
@@ -23,7 +24,7 @@ public sealed class DurableSerializationTest
 
         try
         {
-            host = await DurableTaskTestHost.StartAsync(registry =>
+            host = await DurableTaskTestHostFactory.StartAsync(registry =>
             {
                 registry.AddOrchestratorFunc<SerializationProbe, SerializationProbe>(
                     "SerializationRoundTrip",
