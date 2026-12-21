@@ -80,6 +80,16 @@ namespace UnitTestEx.Mocking
         public bool IsMockComplete { get; private set; }
 
         /// <summary>
+        /// Gets or sets the optional <see cref="MockHttpClientScenarioGate"/> that restricts matching to the owning scenario's source state(s) and advances its state once matched.
+        /// </summary>
+        internal MockHttpClientScenarioGate? ScenarioGate { get; set; }
+
+        /// <summary>
+        /// Gets the normalized key representing the effective request matcher; two requests with the same key are indistinguishable (used for scenario ambiguity validation).
+        /// </summary>
+        internal string RuleKey => $"{_method.Method} {_requestUri} any={_anyContent} media={_mediaType} content={ContentToString()} ignore={string.Join(",", _pathsToIgnore)}";
+
+        /// <summary>
         /// Mocks the response for rule.
         /// </summary>
         internal void MockResponse()
@@ -91,7 +101,11 @@ namespace UnitTestEx.Mocking
                     .Setup<Task<HttpResponseMessage>>("SendAsync",
                         ItExpr.Is<HttpRequestMessage>(x => RequestPredicate(x)),
                         ItExpr.IsAny<CancellationToken>())
-                    .Returns((HttpRequestMessage req, CancellationToken ct) => CreateResponseAsync(req, Rule.Response!, ct));
+                    .Returns((HttpRequestMessage req, CancellationToken ct) =>
+                    {
+                        ScenarioGate?.Advance(this);
+                        return CreateResponseAsync(req, Rule.Response!, ct);
+                    });
             }
             else
             {
@@ -164,6 +178,9 @@ namespace UnitTestEx.Mocking
         /// </summary>
         private bool RequestPredicate(HttpRequestMessage request)
         {
+            if (ScenarioGate is not null && !ScenarioGate.CanMatch)
+                return false;
+
             if (request.Method != _method)
                 return false;
 
@@ -430,11 +447,21 @@ namespace UnitTestEx.Mocking
                 var times = Rule.Times ?? Moq.Times.AtLeastOnce();
                 times.Deconstruct(out var from, out var to);
                 if (Rule.Response!.Count < from || Rule.Response!.Count > to)
-                    throw new MockHttpClientException($"The request was invoked {Rule.Response!.Count} times; expected {times}. Request: {ToString()}");
+                    throw new MockHttpClientException($"The request was invoked {Rule.Response!.Count} times; expected {times}. Request: {ToString()}") { IsFinal = Rule.Response!.Count > to };
             }
             else if (Rule.Responses.Sum(x => x.Count) != Rule.Responses.Count)
                 throw new MockHttpClientException($"There were {Rule.Responses.Count} response(s) configured for the Sequence and only {Rule.Responses.Sum(x => x.Count)} response(s) invoked. Request: {ToString()}");
         }
+
+        /// <summary>
+        /// Repeatedly verifies (see <see cref="Verify"/>) the request until satisfied, or the <paramref name="timeout"/> elapses; intended for asynchronous flows (e.g. a background service) where the
+        /// request is made some time after the action under test.
+        /// </summary>
+        /// <param name="timeout">The (finite) maximum time to wait.</param>
+        /// <param name="interval">The polling interval; defaults to 250 milliseconds.</param>
+        /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
+        /// <remarks>See <see cref="IHttpMockedRequest.VerifyEventuallyAsync(TimeSpan, TimeSpan?, CancellationToken)"/>.</remarks>
+        public Task VerifyEventuallyAsync(TimeSpan timeout, TimeSpan? interval = null, CancellationToken cancellationToken = default) => HttpMockScenarioSupport.VerifyEventuallyAsync(this, timeout, interval, cancellationToken);
 
         /// <summary>
         /// Gets the <see cref="MockHttpClientResponse"/>.

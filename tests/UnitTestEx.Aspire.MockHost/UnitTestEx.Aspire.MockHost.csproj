@@ -22,11 +22,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="WireMock.Net" Version="2.18.0" />
-    <!-- Pins the winning Humanizer version (see UnitTestEx.Aspire.csproj's matching comment) to resolve the NU1608 warning caused by WireMock.Net.Shared's
-         Handlebars.Net.Helpers.Humanizer (wants Humanizer 2.14.1) conflicting with Aspire.Hosting's Humanizer.Core 3.0.10, pulled in transitively via the
-         UnitTestEx.Aspire project reference below. -->
-    <PackageReference Include="Humanizer" Version="3.0.10" />
+    <PackageReference Include="WireMock.Net" Version="2.36.0" />
+    <!-- WireMock.Net 2.36.0 pulls Microsoft.Bcl.Cryptography 10.0.2 (via Microsoft.IdentityModel.Tokens); pin the patched version (GHSA-jhxf-6qff-p2jg). -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>

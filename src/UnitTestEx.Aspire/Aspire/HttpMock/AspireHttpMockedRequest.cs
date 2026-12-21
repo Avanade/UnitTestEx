@@ -99,7 +99,7 @@ namespace UnitTestEx.Aspire.HttpMock
             var expected = _expectedTimes ?? Times.AtLeastOnce();
             expected.Deconstruct(out var from, out var to);
             if (count < from || count > to)
-                throw new MockHttpClientException($"The request was invoked {count} times; expected {expected}. Mapping(s): {string.Join(", ", _mappingIds.Select(m => m.ToString()))}.");
+                throw new MockHttpClientException($"The request was invoked {count} times; expected {expected}. Mapping(s): {string.Join(", ", _mappingIds.Select(m => m.ToString()))}.") { IsFinal = count > to };
         }
 
         /// <summary>
@@ -110,7 +110,7 @@ namespace UnitTestEx.Aspire.HttpMock
             var exhaustedRequests = await _adminApi.FindRequestsByMappingGuidAsync(_exhaustedMappingId!.Value, cancellationToken).ConfigureAwait(false);
             var exhaustedCount = exhaustedRequests?.Count ?? 0;
             if (exhaustedCount > 0)
-                throw new MockHttpClientException($"There were {_mappingIds.Count} response(s) configured for the sequence and these have been exhausted; i.e. {exhaustedCount} unexpected additional invocation(s) occurred. Mapping: {_exhaustedMappingId}.");
+                throw new MockHttpClientException($"There were {_mappingIds.Count} response(s) configured for the sequence and these have been exhausted; i.e. {exhaustedCount} unexpected additional invocation(s) occurred. Mapping: {_exhaustedMappingId}.") { IsFinal = true };
 
             var count = 0;
             foreach (var mappingId in _mappingIds)
@@ -122,5 +122,18 @@ namespace UnitTestEx.Aspire.HttpMock
             if (count != _mappingIds.Count)
                 throw new MockHttpClientException($"There were {_mappingIds.Count} response(s) configured for the sequence and only {count} response(s) invoked. Mapping(s): {string.Join(", ", _mappingIds.Select(m => m.ToString()))}.");
         }
+
+        /// <summary>
+        /// Repeatedly verifies (see <see cref="VerifyAsync(CancellationToken)"/>) the stubbed request until the expected number of invocations is satisfied, or the <paramref name="timeout"/> elapses;
+        /// intended for asynchronous flows where the request is made some time after the action under test (<see cref="VerifyAsync(CancellationToken)"/> is point-in-time).
+        /// </summary>
+        /// <param name="timeout">The (finite) maximum time to wait; also bounds each in-flight admin API call.</param>
+        /// <param name="interval">The polling interval; defaults to 250 milliseconds.</param>
+        /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
+        /// <exception cref="MockHttpClientException">Thrown where not satisfied within the <paramref name="timeout"/> (including the last verification failure), or immediately where the invocation
+        /// count already exceeds the expected maximum (or a sequence has been exhausted).</exception>
+        /// <remarks>Admin API failures are not retried. See <see cref="IHttpMockedRequest.VerifyEventuallyAsync(TimeSpan, TimeSpan?, CancellationToken)"/> regarding sampled counts (e.g.
+        /// <see cref="Times.Never()"/> is satisfied immediately).</remarks>
+        public Task VerifyEventuallyAsync(TimeSpan timeout, TimeSpan? interval = null, CancellationToken cancellationToken = default) => HttpMockScenarioSupport.VerifyEventuallyAsync(this, timeout, interval, cancellationToken);
     }
 }

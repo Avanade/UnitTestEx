@@ -29,6 +29,7 @@ namespace UnitTestEx.Mocking
 
         private readonly Uri? _baseAddress;
         private readonly List<MockHttpClientRequest> _requests = [];
+        private readonly List<MockHttpClientScenario> _scenarios = [];
         private readonly object _lock = new();
         private HttpClient? _httpClient;
         private bool _noMocking;
@@ -256,6 +257,56 @@ namespace UnitTestEx.Mocking
         IHttpMockRequest IHttpMockClient.Request(HttpMethod? method, string? requestUri) => Request(method, requestUri);
 
         /// <summary>
+        /// Declares and applies a stateful scenario - a set of request/response transitions between named states (e.g. a payment authorized, then captured or voided).
+        /// </summary>
+        /// <param name="name">The scenario name; must be unique for the client.</param>
+        /// <param name="configure">The action to declare the scenario transitions (see <see cref="MockHttpClientScenarioBuilder.Request(HttpMethod?, string?)"/>).</param>
+        /// <returns>The applied <see cref="MockHttpClientScenario"/> to observe, await, reset and verify its state.</returns>
+        /// <exception cref="InvalidOperationException">Thrown where the declaration is invalid (see <see cref="IHttpMockScenarioTransition"/>), or a scenario with the same name already exists.</exception>
+        /// <remarks>See <see cref="IHttpMockClient.ScenarioAsync(string, Action{IHttpMockScenarioBuilder}, System.Threading.CancellationToken)"/>. The whole declaration is validated before
+        /// anything is applied. <see cref="Verify"/> also verifies each scenario's transitions that specified an explicit <see cref="MockHttpClientScenarioTransition.Times(Times)"/>.</remarks>
+        public MockHttpClientScenario Scenario(string name, Action<MockHttpClientScenarioBuilder> configure)
+        {
+            if (_noMocking)
+                throw new InvalidOperationException($"{nameof(Scenario)} is not supported where {nameof(WithoutMocking)} has been specified.");
+
+            HttpMockScenarioSupport.ValidateName(name);
+            ArgumentNullException.ThrowIfNull(configure);
+
+            lock (_lock)
+            {
+                if (_scenarios.Exists(s => s.Name == name))
+                    throw new InvalidOperationException($"Scenario '{name}' already exists; a scenario name must be unique for the client.");
+            }
+
+            var builder = new MockHttpClientScenarioBuilder(this);
+            configure(builder);
+            HttpMockScenarioSupport.Validate(name, [.. builder.Transitions.Select(t => t.Descriptor)]);
+
+            var scenario = new MockHttpClientScenario(name, builder.Transitions);
+            lock (_lock)
+            {
+                _scenarios.Add(scenario);
+            }
+
+            return scenario;
+        }
+
+        /// <summary>
+        /// Declares and applies a stateful scenario with a unique, generated name; see <see cref="Scenario(string, Action{MockHttpClientScenarioBuilder})"/>.
+        /// </summary>
+        /// <param name="configure">The action to declare the scenario transitions.</param>
+        /// <returns>The applied <see cref="MockHttpClientScenario"/>.</returns>
+        public MockHttpClientScenario Scenario(Action<MockHttpClientScenarioBuilder> configure) => Scenario($"scenario-{Guid.NewGuid():N}", configure);
+
+        /// <inheritdoc/>
+        System.Threading.Tasks.Task<IHttpMockScenario> IHttpMockClient.ScenarioAsync(string name, Action<IHttpMockScenarioBuilder> configure, System.Threading.CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(configure);
+            return System.Threading.Tasks.Task.FromResult<IHttpMockScenario>(Scenario(name, b => configure(b)));
+        }
+
+        /// <summary>
         /// Indicates whether the request content comparison differences should be trace logged to aid in debugging/troubleshooting.
         /// </summary>
         /// <returns>The <see cref="MockHttpClient"/> to support fluent-style method-chaining.</returns>
@@ -286,6 +337,11 @@ namespace UnitTestEx.Mocking
             {
                 r.Verify();
             }
+
+            foreach (var s in _scenarios)
+            {
+                s.Verify();
+            }
         }
 
         /// <summary>
@@ -297,6 +353,7 @@ namespace UnitTestEx.Mocking
             lock (_lock)
             {
                 _requests.Clear();
+                _scenarios.Clear();
                 MessageHandler.Reset();
             }
         }
