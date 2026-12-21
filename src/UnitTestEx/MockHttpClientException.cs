@@ -26,5 +26,10 @@ namespace UnitTestEx
         /// <param name="message">The message text.</param>
         /// <param name="innerException">The inner <see cref="Exception"/>.</param>
         public MockHttpClientException(string? message, Exception innerException) : base(message, innerException) { }
+
+        /// <summary>
+        /// Indicates whether the failure is final; i.e. can never subsequently be satisfied (for example an invocation count already exceeding its expected maximum), so eventual verification stops retrying.
+        /// </summary>
+        internal bool IsFinal { get; init; }
     }
 }

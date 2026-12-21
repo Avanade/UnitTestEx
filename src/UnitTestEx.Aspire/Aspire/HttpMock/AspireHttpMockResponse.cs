@@ -210,7 +210,7 @@ namespace UnitTestEx.Aspire.HttpMock
         private Task<AspireHttpMockedRequest> ApplyAsync(CancellationToken cancellationToken)
         {
             var mapping = new MappingModel { Request = _request.Rule, Response = _response };
-            return _request.Client.ApplyAsync(mapping, _request.ExpectedTimes, cancellationToken);
+            return _request.Client.ApplyMappingAsync(mapping, _request.ExpectedTimes, cancellationToken);
         }
 
         /// <inheritdoc/>

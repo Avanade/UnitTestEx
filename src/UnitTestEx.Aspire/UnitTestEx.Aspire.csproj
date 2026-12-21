@@ -14,13 +14,8 @@
     <PackageReference Include="Aspire.Hosting.Testing" Version="13.6.5" />
     <PackageReference Include="MessagePack" Version="2.5.307" />
     <PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="2.3.14" />
-    <PackageReference Include="WireMock.Net.RestClient" Version="2.18.0" />
-    <!-- WireMock.Net.Shared transitively pulls Humanizer 2.14.1 (which pins Humanizer.Core and every locale sub-package to exactly 2.14.1), conflicting with Aspire.Hosting's own
-         Humanizer.Core 3.0.10 - pinning the top-level Humanizer package directly (rather than Humanizer.Core) resolves the NU1608 warning, since it replaces the whole 2.14.1
-         dependency subtree (Handlebars.Net.Helpers.Humanizer, the only consumer of Humanizer in this graph, isn't exercised by JsonElementComparerMatcher, so the version bump has no
-         functional effect on us). -->
-    <PackageReference Include="Humanizer" Version="3.0.10" />
-    <PackageReference Include="WireMock.Net.Shared" Version="2.18.0" />
+    <PackageReference Include="WireMock.Net.RestClient" Version="2.36.0" />
+    <PackageReference Include="WireMock.Net.Shared" Version="2.36.0" />
   </ItemGroup>
 
   <!-- Aspire.Hosting pulls System.Text.Json 10.0.14 onto all target frameworks; pin patched versions (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89). -->

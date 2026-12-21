@@ -84,11 +84,26 @@ _(none)_ / `WithNoBody()` | No body: absent or zero-length. In-process (Tier 1),
 `WithAnyBody()` | Any non-empty body, regardless of content.
 `WithBody(text)` / `WithBody(text, mediaType)` | The exact text (and media type, where specified).
 `WithJsonBody(json \| value, pathsToIgnore)` | Semantically equal JSON (via `JsonElementComparer`), ignoring the specified paths.
+`WithJsonBodyPartial(json \| value, pathsToIgnore)` | Partial JSON match: unlisted object properties and trailing array elements are allowed; listed values (including `null`) must match. Ignored paths are removed from the pattern.
 `WithJsonResourceBody(resourceName, ...)` | As `WithJsonBody`, with the JSON loaded from an embedded resource.
+`WithJsonBody` retains its existing tier-specific behavior: Tier 1 uses `JsonElementComparer` and preserves exact property correspondence apart from ignored paths, while Aspire uses WireMock.Net's exact `JsonMatcher` unless paths are ignored, in which case it uses `JsonPartialMatcher`. Prefer `WithJsonBodyPartial` when a shared definition should allow extra properties on both tiers. It supports simple dot-separated ignored property paths, including on scenario transitions; a path traversing an array is applied to matching properties in every array element.
 
 ``` csharp
 mc.Request(HttpMethod.Post, "products/xyz").WithAnyBody().Respond.With(HttpStatusCode.Accepted);
 mc.Request(HttpMethod.Post, "products/abc").WithNoBody().Respond.With(HttpStatusCode.NoContent);
+```
+
+### Query parameter matching
+
+`WithQuery(name, value)` requires a query parameter with the exact (case-sensitive) name and value; call it again to require more parameters. It is available on requests and scenario transitions in both tiers (and the shared `IHttpMockRequest`/`IHttpMockScenarioTransition` contracts), with the same semantics:
+
+- Parameter order and additional parameters are ignored; the path is then matched without its query string.
+- Request values are URL-decoded (`%20` and `+` both decode to a space) before comparison; specify the unencoded value.
+- Repeated parameters and comma-separated values (`ids=1,2`) are treated as multiple values, any of which can match, consistent with WireMock.Net. A value containing a comma is therefore rejected.
+- Use either `WithQuery` or a query string in the request URI, not both.
+
+``` csharp
+mc.Request(HttpMethod.Post, "api/v1/users").WithQuery("activate", "true").WithJsonBody(new { profile = new { login } }).Respond.With(HttpStatusCode.OK);
 ```
 
 > In-process (Tier 1), where more than one stub matches a request, the **most recently** configured one wins (Moq semantics), so register catch-alls such as `WithAnyBody()` first and more specific stubs after.
@@ -121,6 +136,36 @@ mc.Request(HttpMethod.Get, "products/xyz").Respond.WithSequence(s =>
     s.Respond().With(HttpStatusCode.NotFound);
 });
 ``` 
+
+<br/>
+
+## Stateful scenarios
+
+`MockHttpClient` supports stateful request/response scenarios for in-process (Tier 1) tests. Use `HttpMockState.Initial` for the initial state, declare each transition's source with `From`/`In`, and choose its destination with `To`; a transition without `To` preserves its current state:
+
+```csharp
+var mcf = MockHttpClientFactory.Create();
+var mc = mcf.CreateClient("payments", new Uri("https://payments"));
+var payment = mc.Scenario("payment-123", s =>
+{
+    s.Request(HttpMethod.Post, "api/authorizations")
+        .WithJsonBody(new { reference = "order-123" })
+        .From(HttpMockState.Initial).To("authorized")
+        .Respond.WithJson(new { id = "auth-123", status = "approved" });
+
+    s.Request(HttpMethod.Get, "api/authorizations/auth-123")
+        .In("authorized")
+        .Respond.WithJson(new { id = "auth-123", status = "authorized" });
+
+    s.Request(HttpMethod.Post, "api/authorizations/auth-123/capture")
+        .From("authorized", "captured").To("captured")
+        .Respond.With(HttpStatusCode.OK);
+});
+```
+
+`MockHttpClientScenario` provides state reads, bounded state waits, reset and transition-level verification. The shared `IHttpMockClient` contract exposes the same scenario semantics asynchronously so test setup can be reused across tiers; Aspire applies mappings to a real WireMock.Net server and offers a corresponding handle.
+
+Scenario state is not a request-routing discriminator: requests still need distinct paths, bodies or other matchers when separate scenarios could otherwise match the same traffic. The Aspire implementation handles WireMock.Net's `null` initial state and its default reset-on-missing-destination behavior; Tier 1 keeps state in memory and gates each Moq request setup on the current state.
 
 <br/>
 
@@ -218,6 +263,7 @@ No body (absent or zero-length) | [`Interface_Request_WithNoBody_MatchesAbsentOr
 JSON response from resource | [`UriAndBody_WithJsonResponse3`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs)
 Verify call counts (Times) | [`VerifyMock_Executed`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs), [`VerifyMock_NotExecuted_Times`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs)
 Sequence | [`MockSequence`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs), [`MockSequence_Body`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs)
+Stateful scenarios | [`Scenario_Lifecycle_StartsInitial_PreservesStateOnReads_ReplaysFromMultipleSources`](../tests/UnitTestEx.Xunit.Test/HttpMockScenarioTest.cs), [`Scenario_StartsInitial_PreservesStateAndSupportsReplay`](../tests/UnitTestEx.Aspire.Xunit.Test/HttpMockScenarioTest.cs)
 Delay | [`MockDelay`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs), [`MockSequenceDelay`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs)
 Reuse / reset / change on the fly | [`MockReuseSameAndReset`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs), [`MockOnTheFlyChange`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs)
 Default (unnamed) HttpClient | [`DefaultHttpClient`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs)

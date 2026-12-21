@@ -1,5 +1,6 @@
 // Copyright (c) Avanade. Licensed under the MIT License. See https://github.com/Avanade/UnitTestEx
 
+using System;
 using System.Net.Http;
 using System.Reflection;
 using System.Threading;
@@ -43,5 +44,29 @@ namespace UnitTestEx.Mocking
         /// for the shared implementation, including the one intentional behavioral difference from Tier 1's native method (how a request entry that omits <c>body</c> is matched).</remarks>
         Task WithRequestsFromResourceAsync(string resourceName, Assembly? assembly = null, CancellationToken cancellationToken = default)
             => HttpMockResourceConfig.AddRequestsFromResourceAsync(this, resourceName, assembly ?? Assembly.GetCallingAssembly(), cancellationToken);
+
+        /// <summary>
+        /// Declares and applies a stateful scenario - a set of request/response transitions between named states (e.g. a payment authorized, then captured or voided) - returning the
+        /// <see cref="IHttpMockScenario"/> to observe, await, reset and verify its state.
+        /// </summary>
+        /// <param name="name">The scenario name; must be unique for the client (it is used for diagnostics and isolates the scenario's state, e.g. per correlation identifier).</param>
+        /// <param name="configure">The action to declare the scenario transitions (see <see cref="IHttpMockScenarioBuilder.Request(HttpMethod?, string?)"/>).</param>
+        /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
+        /// <returns>The applied <see cref="IHttpMockScenario"/>.</returns>
+        /// <exception cref="InvalidOperationException">Thrown where the declaration is invalid (see <see cref="IHttpMockScenarioTransition"/>), or a scenario with the same name already exists.</exception>
+        /// <exception cref="NotSupportedException">Thrown by this default implementation; both <see cref="MockHttpClient"/> (Tier 1) and <c>AspireHttpMockClient</c> (Tier 2/3) implement
+        /// scenarios, so this only applies to a third-party <see cref="IHttpMockClient"/> implementation.</exception>
+        /// <remarks>The whole declaration is validated before anything is applied. Scenario names isolate <i>state</i>, not <i>traffic</i>: where several scenarios could match the same request
+        /// (e.g. parallel tests sharing a WireMock.Net resource), distinguish them with correlating request matchers (path or body).</remarks>
+        Task<IHttpMockScenario> ScenarioAsync(string name, Action<IHttpMockScenarioBuilder> configure, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException($"{GetType().Name} does not support stateful HTTP mock scenarios.");
+
+        /// <summary>
+        /// Declares and applies a stateful scenario with a unique, generated name; see <see cref="ScenarioAsync(string, Action{IHttpMockScenarioBuilder}, CancellationToken)"/>.
+        /// </summary>
+        /// <param name="configure">The action to declare the scenario transitions (see <see cref="IHttpMockScenarioBuilder.Request(HttpMethod?, string?)"/>).</param>
+        /// <param name="cancellationToken">The <see cref="CancellationToken"/>.</param>
+        /// <returns>The applied <see cref="IHttpMockScenario"/>.</returns>
+        Task<IHttpMockScenario> ScenarioAsync(Action<IHttpMockScenarioBuilder> configure, CancellationToken cancellationToken = default) => ScenarioAsync($"scenario-{Guid.NewGuid():N}", configure, cancellationToken);
     }
 }

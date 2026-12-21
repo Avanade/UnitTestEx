@@ -29,6 +29,8 @@ namespace UnitTestEx.Mocking
 
         private readonly Uri? _baseAddress;
         private readonly List<MockHttpClientRequest> _requests = [];
+        private readonly List<MockHttpClientScenario> _scenarios = [];
+        private readonly HashSet<string> _pendingScenarioNames = new(StringComparer.Ordinal);
         private readonly object _lock = new();
         private HttpClient? _httpClient;
         private bool _noMocking;
@@ -224,13 +226,16 @@ namespace UnitTestEx.Mocking
         /// accounted for.</para></remarks>
         public void WithoutMocking(params Type[] excludeTypes)
         {
-            if (_requests.Count > 0)
-                throw new InvalidOperationException($"{nameof(WithoutMocking)} is not supported where a {nameof(Request)} has already been specified.");
+            lock (_lock)
+            {
+                if (_requests.Count > 0 || _scenarios.Count > 0 || _pendingScenarioNames.Count > 0)
+                    throw new InvalidOperationException($"{nameof(WithoutMocking)} is not supported where a {nameof(Request)} or {nameof(Scenario)} has already been specified.");
 
-            _noMocking = true;
-            _excludeTypes = excludeTypes;
-            _useHttpMessageHandlers = true;
-            _useHttpClientConfigurations = true;
+                _noMocking = true;
+                _excludeTypes = excludeTypes;
+                _useHttpMessageHandlers = true;
+                _useHttpClientConfigurations = true;
+            }
         }
 
         /// <summary>
@@ -254,6 +259,66 @@ namespace UnitTestEx.Mocking
 
         /// <inheritdoc/>
         IHttpMockRequest IHttpMockClient.Request(HttpMethod? method, string? requestUri) => Request(method, requestUri);
+
+        /// <summary>
+        /// Declares and applies a stateful scenario - a set of request/response transitions between named states (e.g. a payment authorized, then captured or voided).
+        /// </summary>
+        /// <param name="name">The scenario name; must be unique for the client.</param>
+        /// <param name="configure">The action to declare the scenario transitions (see <see cref="MockHttpClientScenarioBuilder.Request(HttpMethod?, string?)"/>).</param>
+        /// <returns>The applied <see cref="MockHttpClientScenario"/> to observe, await, reset and verify its state.</returns>
+        /// <exception cref="InvalidOperationException">Thrown where the declaration is invalid (see <see cref="IHttpMockScenarioTransition"/>), or a scenario with the same name already exists.</exception>
+        /// <remarks>See <see cref="IHttpMockClient.ScenarioAsync(string, Action{IHttpMockScenarioBuilder}, System.Threading.CancellationToken)"/>. The whole declaration is validated before
+        /// anything is applied. <see cref="Verify"/> also verifies each scenario's transitions that specified an explicit <see cref="MockHttpClientScenarioTransition.Times(Times)"/>.</remarks>
+        public MockHttpClientScenario Scenario(string name, Action<MockHttpClientScenarioBuilder> configure)
+        {
+            HttpMockScenarioSupport.ValidateName(name);
+            ArgumentNullException.ThrowIfNull(configure);
+
+            lock (_lock)
+            {
+                if (_noMocking)
+                    throw new InvalidOperationException($"{nameof(Scenario)} is not supported where {nameof(WithoutMocking)} has been specified.");
+
+                if (_scenarios.Exists(s => s.Name == name) || !_pendingScenarioNames.Add(name))
+                    throw new InvalidOperationException($"Scenario '{name}' already exists; a scenario name must be unique for the client.");
+            }
+
+            try
+            {
+                var builder = new MockHttpClientScenarioBuilder(this);
+                configure(builder);
+                HttpMockScenarioSupport.Validate(name, [.. builder.Transitions.Select(t => t.Descriptor)]);
+
+                lock (_lock)
+                {
+                    var scenario = new MockHttpClientScenario(name, builder.Transitions);
+                    _scenarios.Add(scenario);
+                    _pendingScenarioNames.Remove(name);
+                    return scenario;
+                }
+            }
+            catch
+            {
+                lock (_lock)
+                    _pendingScenarioNames.Remove(name);
+
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Declares and applies a stateful scenario with a unique, generated name; see <see cref="Scenario(string, Action{MockHttpClientScenarioBuilder})"/>.
+        /// </summary>
+        /// <param name="configure">The action to declare the scenario transitions.</param>
+        /// <returns>The applied <see cref="MockHttpClientScenario"/>.</returns>
+        public MockHttpClientScenario Scenario(Action<MockHttpClientScenarioBuilder> configure) => Scenario($"scenario-{Guid.NewGuid():N}", configure);
+
+        /// <inheritdoc/>
+        System.Threading.Tasks.Task<IHttpMockScenario> IHttpMockClient.ScenarioAsync(string name, Action<IHttpMockScenarioBuilder> configure, System.Threading.CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(configure);
+            return System.Threading.Tasks.Task.FromResult<IHttpMockScenario>(Scenario(name, b => configure(b)));
+        }
 
         /// <summary>
         /// Indicates whether the request content comparison differences should be trace logged to aid in debugging/troubleshooting.
@@ -286,6 +351,11 @@ namespace UnitTestEx.Mocking
             {
                 r.Verify();
             }
+
+            foreach (var s in _scenarios)
+            {
+                s.Verify();
+            }
         }
 
         /// <summary>
@@ -297,6 +367,7 @@ namespace UnitTestEx.Mocking
             lock (_lock)
             {
                 _requests.Clear();
+                _scenarios.Clear();
                 MessageHandler.Reset();
             }
         }

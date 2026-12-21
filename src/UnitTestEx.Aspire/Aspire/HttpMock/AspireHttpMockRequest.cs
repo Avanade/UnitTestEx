@@ -8,6 +8,8 @@ using System.Net.Http;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using JsonSerializer = System.Text.Json.JsonSerializer;
+using UnitTestEx.Json;
 using UnitTestEx.Mocking;
 using WireMock.Admin.Mappings;
 
@@ -48,6 +50,91 @@ namespace UnitTestEx.Aspire.HttpMock
         internal RequestModel Rule { get; }
 
         /// <summary>
+        /// Indicates whether the specified <paramref name="other"/> request has an equivalent WireMock.Net request matcher.
+        /// </summary>
+        internal bool HasSameMatcher(AspireHttpMockRequest other) => string.Equals(GetMatcherKey(), other.GetMatcherKey(), StringComparison.Ordinal);
+
+        /// <summary>
+        /// Gets the serialized request matcher with JSON patterns normalized but matcher types preserved.
+        /// </summary>
+        private string GetMatcherKey()
+        {
+            var rule = JsonSerializer.SerializeToNode(Rule) as JsonObject ?? throw new InvalidOperationException("The WireMock.Net request rule could not be serialized as a JSON object.");
+            var bodyKey = FindPropertyKey(rule, "Body");
+            if (bodyKey is not null && rule[bodyKey] is JsonObject body)
+            {
+                var matcherKey = FindPropertyKey(body, "Matcher");
+                if (matcherKey is not null && body[matcherKey] is JsonObject matcher)
+                {
+                    var name = GetString(matcher, "Name");
+                    var patternKey = FindPropertyKey(matcher, "Pattern");
+                    if (patternKey is not null && GetString(matcher, patternKey) is { } pattern)
+                        matcher[patternKey] = JsonValue.Create(NormalizeMatcherPattern(name, pattern));
+                }
+            }
+
+            return JsonElementPartialComparer.Normalize(rule.ToJsonString());
+        }
+
+        /// <summary>
+        /// Normalizes JSON matcher patterns while preserving the matcher kind as a separate part of the rule.
+        /// </summary>
+        private static string NormalizeMatcherPattern(string? matcherName, string pattern)
+        {
+            if (matcherName is "JsonMatcher" or "JsonPartialMatcher")
+                return JsonElementPartialComparer.Normalize(pattern);
+
+            if (!string.Equals(matcherName, JsonElementComparerMatcher.MatcherName, StringComparison.Ordinal))
+                return pattern;
+
+            var envelope = JsonNode.Parse(pattern) as JsonObject;
+            if (envelope is null)
+                return pattern;
+
+            var pathsKey = FindPropertyKey(envelope, "PathsToIgnore");
+            var paths = pathsKey is not null && envelope[pathsKey] is JsonArray pathArray
+                ? pathArray.Select(GetString).Where(path => path is not null).Select(path => path!).OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray()
+                : [];
+            var jsonKey = FindPropertyKey(envelope, "Json");
+            if (jsonKey is not null && GetString(envelope, jsonKey) is { } json)
+            {
+                var jsonNode = JsonNode.Parse(json);
+                foreach (var path in paths)
+                    if (jsonNode is not null)
+                        RemovePath(jsonNode, path);
+
+                envelope[jsonKey] = JsonValue.Create(JsonElementPartialComparer.Normalize(jsonNode?.ToJsonString() ?? "null"));
+            }
+
+            if (pathsKey is not null)
+                envelope[pathsKey] = new JsonArray(paths.Select(path => (JsonNode?)JsonValue.Create(path)).ToArray());
+
+            return JsonElementPartialComparer.Normalize(envelope.ToJsonString());
+        }
+
+        /// <summary>
+        /// Finds the actual property name matching <paramref name="name"/> without case sensitivity.
+        /// </summary>
+        private static string? FindPropertyKey(JsonObject value, string name)
+        {
+            foreach (var property in value)
+                if (string.Equals(property.Key, name, StringComparison.OrdinalIgnoreCase))
+                    return property.Key;
+
+            return null;
+        }
+
+        /// <summary>
+        /// Gets a string-valued property from <paramref name="value"/>.
+        /// </summary>
+        private static string? GetString(JsonObject value, string name) => GetString(value[FindPropertyKey(value, name) ?? name]);
+
+        /// <summary>
+        /// Gets the string value of <paramref name="node"/> when it contains a string.
+        /// </summary>
+        private static string? GetString(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+        /// <summary>
         /// Gets the number of <see cref="Times"/> the request is expected to be invoked; used as the default for <see cref="AspireHttpMockedRequest.VerifyAsync"/> where not overridden there.
         /// </summary>
         internal Times? ExpectedTimes { get; private set; }
@@ -62,6 +149,24 @@ namespace UnitTestEx.Aspire.HttpMock
         public AspireHttpMockRequest Times(Times times)
         {
             ExpectedTimes = times;
+            return this;
+        }
+
+        /// <summary>
+        /// Indicates that the request query string must contain the parameter <paramref name="name"/> with the specified <paramref name="value"/>; may be specified multiple times, where all must match.
+        /// </summary>
+        /// <param name="name">The (unencoded) query parameter name; matched exactly (case-sensitive) against the request's literal parameter name.</param>
+        /// <param name="value">The (unencoded) query parameter value; matched exactly (case-sensitive) against the URL-decoded request value(s).</param>
+        /// <returns>The <see cref="AspireHttpMockRequest"/> to support fluent-style method-chaining.</returns>
+        /// <remarks>Translates to a WireMock.Net query parameter (<c>Params</c>) matcher with an exact value matcher; see <see cref="IHttpMockRequest.WithQuery(string, string)"/> for the matching semantics.</remarks>
+        public AspireHttpMockRequest WithQuery(string name, string value)
+        {
+            var (n, v) = HttpMockQuery.Validate(Rule.Path as string, name, value);
+            var parameters = Rule.Params?.ToList() ?? [];
+            if (!parameters.Any(p => p.Name == n && p.Matchers?.FirstOrDefault()?.Pattern as string == v))
+                parameters.Add(new ParamModel { Name = n, IgnoreCase = false, Matchers = [new MatcherModel { Name = "ExactMatcher", Pattern = v }] });
+
+            Rule.Params = parameters.OrderBy(p => p.Name, StringComparer.Ordinal).ThenBy(p => p.Matchers?.FirstOrDefault()?.Pattern as string, StringComparer.Ordinal).ToList();
             return this;
         }
 
@@ -177,6 +282,40 @@ namespace UnitTestEx.Aspire.HttpMock
         }
 
         /// <summary>
+        /// Indicates that the request body must contain the specified JSON values while permitting additional object properties and trailing array elements.
+        /// </summary>
+        /// <param name="json">The JSON body pattern.</param>
+        /// <param name="pathsToIgnore">The simple property paths to remove from the pattern before matching.</param>
+        /// <returns>The <see cref="AspireHttpMockRequestBody"/> to continue the fluent-style configuration.</returns>
+        public AspireHttpMockRequestBody WithJsonBodyPartial([StringSyntax(StringSyntaxAttribute.Json)] string json, params string[] pathsToIgnore)
+        {
+            ArgumentNullException.ThrowIfNull(json);
+            using var document = JsonDocument.Parse(json);
+            var pattern = json;
+            if (pathsToIgnore is { Length: > 0 })
+            {
+                var node = JsonNode.Parse(json);
+                foreach (var path in pathsToIgnore)
+                    if (node is not null)
+                        RemovePath(node, path);
+
+                pattern = node?.ToJsonString() ?? "null";
+            }
+
+            Rule.Body = new BodyModel { Matcher = new MatcherModel { Name = "JsonPartialMatcher", Pattern = pattern } };
+            return new(this);
+        }
+
+        /// <summary>
+        /// Indicates that the request body must contain the JSON serialized values of the specified <paramref name="value"/> while permitting additional object properties and trailing array elements.
+        /// </summary>
+        /// <typeparam name="T">The value <see cref="Type"/>.</typeparam>
+        /// <param name="value">The value to serialize as the JSON body pattern.</param>
+        /// <param name="pathsToIgnore">The simple property paths to remove from the pattern before matching.</param>
+        /// <returns>The <see cref="AspireHttpMockRequestBody"/> to continue the fluent-style configuration.</returns>
+        public AspireHttpMockRequestBody WithJsonBodyPartial<T>(T value, params string[] pathsToIgnore) => WithJsonBodyPartial(JsonSerializer.Serialize(value), pathsToIgnore);
+
+        /// <summary>
         /// Removes the (simple, dot-separated) <paramref name="path"/> from the <paramref name="node"/>; silently does nothing where the path cannot be resolved (nothing to ignore).
         /// </summary>
         private static void RemovePath(JsonNode node, string path)
@@ -185,17 +324,34 @@ namespace UnitTestEx.Aspire.HttpMock
             if (segments.Length == 0)
                 return;
 
-            var current = node;
-            for (var i = 0; i < segments.Length - 1; i++)
-            {
-                if (current is not JsonObject obj || !obj.TryGetPropertyValue(segments[i], out var next) || next is null)
-                    return;
+            RemovePath(node, segments, 0);
+        }
 
-                current = next;
+        /// <summary>
+        /// Removes a property path from <paramref name="node"/>, applying the same remaining path to every object in an array.
+        /// </summary>
+        private static void RemovePath(JsonNode node, string[] segments, int index)
+        {
+            if (node is JsonArray array)
+            {
+                foreach (var item in array)
+                    if (item is not null)
+                        RemovePath(item, segments, index);
+
+                return;
             }
 
-            if (current is JsonObject parent)
-                parent.Remove(segments[^1]);
+            if (node is not JsonObject obj)
+                return;
+
+            if (index == segments.Length - 1)
+            {
+                obj.Remove(segments[index]);
+                return;
+            }
+
+            if (obj.TryGetPropertyValue(segments[index], out var next) && next is not null)
+                RemovePath(next, segments, index + 1);
         }
 
         /// <summary>
@@ -276,6 +432,9 @@ namespace UnitTestEx.Aspire.HttpMock
         IHttpMockRequest IHttpMockRequest.Times(Times times) => Times(times);
 
         /// <inheritdoc/>
+        IHttpMockRequest IHttpMockRequest.WithQuery(string name, string value) => WithQuery(name, value);
+
+        /// <inheritdoc/>
         IHttpMockRequestBody IHttpMockRequest.WithAnyBody() => WithAnyBody();
 
         /// <inheritdoc/>
@@ -289,5 +448,11 @@ namespace UnitTestEx.Aspire.HttpMock
 
         /// <inheritdoc/>
         IHttpMockRequestBody IHttpMockRequest.WithJsonBody<T>(T value, params string[] pathsToIgnore) => WithJsonBody(value, pathsToIgnore);
+
+        /// <inheritdoc/>
+        IHttpMockRequestBody IHttpMockRequest.WithJsonBodyPartial(string json, params string[] pathsToIgnore) => WithJsonBodyPartial(json, pathsToIgnore);
+
+        /// <inheritdoc/>
+        IHttpMockRequestBody IHttpMockRequest.WithJsonBodyPartial<T>(T value, params string[] pathsToIgnore) => WithJsonBodyPartial(value, pathsToIgnore);
     }
 }

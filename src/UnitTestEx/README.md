@@ -15,6 +15,8 @@ test.Run(() => 1).AssertSuccess().AssertValue(1);
 
 `ApiTester.Create<TEntryPoint>()` hosts ASP.NET Core through `WebApplicationFactory`; controller expressions still exercise the HTTP pipeline. Use `GenericTester` for DI-composed code without an API.
 
+`MockHttpClient` supports stateful scenarios through `Scenario(...)`; its shared state and scenario contract types are in the root `UnitTestEx` namespace. Use `WithJsonBodyPartial(jsonOrValue, pathsToIgnore)` for an explicit partial JSON matcher shared with the Aspire tier, and `WithQuery(name, value)` for order-independent query parameter matching.
+
 Framework detection supports xUnit v2/v3, NUnit v4/v5 and MSTest v3/v4. Separate UnitTestEx adapter packages are not required. For xUnit pass the per-test helper as `output`, or supply it to `UnitTestEx.Abstractions.UnitTestBase`. Explicit implementor factories own output handling. Dispose testers and avoid concurrent reuse of shared mutable fixtures.
 
 ## AI assistance

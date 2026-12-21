@@ -27,6 +27,18 @@ namespace UnitTestEx.Mocking
         IHttpMockRequest Times(Times times);
 
         /// <summary>
+        /// Indicates that the request query string must contain the parameter <paramref name="name"/> with the specified <paramref name="value"/>; may be specified multiple times, where all must match.
+        /// </summary>
+        /// <param name="name">The (unencoded) query parameter name; matched exactly (case-sensitive) against the request's literal parameter name.</param>
+        /// <param name="value">The (unencoded) query parameter value; matched exactly (case-sensitive) against the URL-decoded request value(s).</param>
+        /// <returns>The <see cref="IHttpMockRequest"/> to support fluent-style method-chaining.</returns>
+        /// <remarks>Parameter order and additional (unspecified) parameters are ignored, and the path is then matched without its query string. Values are URL-decoded (including <c>+</c> as a
+        /// space) before comparison, and a parameter matches where any of its values matches; repeated parameters and comma-separated values (e.g. <c>ids=1,2</c>) are treated as multiple values,
+        /// consistent with WireMock.Net. As such, a <paramref name="value"/> containing a comma is not supported. The query must not also be specified within the request URI.
+        /// <para>The built-in HTTP mock tiers support this matcher; other implementations may not.</para></remarks>
+        IHttpMockRequest WithQuery(string name, string value) => throw new NotSupportedException("This IHttpMockRequest implementation does not support query parameter matching.");
+
+        /// <summary>
         /// Indicates that the request must have a non-empty body, regardless of its content.
         /// </summary>
         /// <returns>The <see cref="IHttpMockRequestBody"/> to continue the fluent-style configuration.</returns>
@@ -68,6 +80,25 @@ namespace UnitTestEx.Mocking
         /// its own configurable <c>IJsonSerializer</c> (which may not be <c>System.Text.Json</c>); a shared default implementation could not honour that. See the
         /// <see cref="WithJsonBody(string, string[])"/> remarks regarding tier-specific JSON comparison semantics.</remarks>
         IHttpMockRequestBody WithJsonBody<T>(T value, params string[] pathsToIgnore);
+
+        /// <summary>
+        /// Indicates that the request body must contain the specified JSON values while permitting additional object properties and trailing array elements.
+        /// </summary>
+        /// <param name="json">The JSON body pattern.</param>
+        /// <param name="pathsToIgnore">The paths to remove from the pattern before matching.</param>
+        /// <returns>The <see cref="IHttpMockRequestBody"/> to continue the fluent-style configuration.</returns>
+        /// <remarks>The built-in HTTP mock tiers support this explicitly partial comparison; values including <c>null</c> still must match. Other implementations may not support it.</remarks>
+        IHttpMockRequestBody WithJsonBodyPartial([StringSyntax(StringSyntaxAttribute.Json)] string json, params string[] pathsToIgnore) => throw new NotSupportedException("This IHttpMockRequest implementation does not support partial JSON matching.");
+
+        /// <summary>
+        /// Indicates that the request body must contain the JSON serialized values of the specified <paramref name="value"/> while permitting additional object properties and trailing array elements.
+        /// </summary>
+        /// <typeparam name="T">The value <see cref="Type"/>.</typeparam>
+        /// <param name="value">The value to serialize as the JSON body pattern.</param>
+        /// <param name="pathsToIgnore">The paths to remove from the pattern before matching.</param>
+        /// <returns>The <see cref="IHttpMockRequestBody"/> to continue the fluent-style configuration.</returns>
+        /// <remarks>The built-in HTTP mock tiers support this explicitly partial comparison; values including <c>null</c> still must match. Other implementations may not support it.</remarks>
+        IHttpMockRequestBody WithJsonBodyPartial<T>(T value, params string[] pathsToIgnore) => throw new NotSupportedException("This IHttpMockRequest implementation does not support partial JSON matching.");
 
         /// <summary>
         /// Indicates that the request body must match the specified <paramref name="text"/> exactly, with a <see cref="MediaTypeNames.Text.Plain"/> media type.

@@ -2,6 +2,16 @@
 
 Represents the **NuGet** versions.
 
+## v7.2.0
+- *Enhancement:* Added stateful `HttpMock` scenarios to both `MockHttpClient` and `AspireHttpMockClient`, including named transitions, multiple source states, state reads/waits, explicit reset, and per-transition verification. The shared `IHttpMockClient` contract is implemented by both tiers.
+- *Enhancement:* Added public Aspire `ApplyMappingAsync` for verifiable raw WireMock.Net mappings, request-journal helpers (`ReceivedAsync` and `AssertNoUnmatchedRequestsAsync`), and `VerifyEventuallyAsync` for asynchronous request verification.
+- *Enhancement:* Moved shared HTTP scenario state and contracts to the root `UnitTestEx` namespace to avoid the `MockHttpClientFactory` namespace collision. Added `WithJsonBodyPartial` with optional ignored paths to both HTTP-mocking tiers and scenario transitions, preserving the existing `WithJsonBody` behavior.
+- *Enhancement:* Added `WithQuery(name, value)` query parameter matching to requests and scenario transitions in both HTTP-mocking tiers and the shared contracts. Matching is order-independent, ignores additional parameters and URL-decodes values consistently with WireMock.Net.
+- *Enhancement:* Aspire scenario defaults handle WireMock.Net's `null` initial state and preserve state when a transition omits its destination. Existing response-sequence mappings are posted together to avoid partial registration.
+- *Enhancement:* Aspire scenario state timeouts include a bounded, best-effort summary of recent unmatched WireMock.Net requests, without bodies, headers or query values.
+- *Build:* Aligned WireMock.Net RestClient, Shared and MockHost server to 2.36.0; removed the obsolete Humanizer 3.0.10 pin. Aspire.Hosting 13.6.5 no longer depends on Humanizer, and restore without the pin resolves WireMock's Humanizer dependency to 2.14.1 without NU1608/NU1605 conflicts. Added a patched `Microsoft.Bcl.Cryptography` pin for the MockHost's WireMock server dependency.
+- *Documentation:* Added stateful scenario guidance for both HTTP-mocking tiers, including raw mapping and request-journal usage.
+
 ## v7.1.0
 - *Security:* Updated `Microsoft.AspNetCore.Mvc.Testing` and `System.Memory.Data` to the latest per-framework patches (which also removes the vulnerable transitive `System.Text.Json` from `UnitTestEx` net8.0) and pinned patched `System.Text.Json` in `UnitTestEx.Azure.Functions` and `UnitTestEx.Aspire` (10.0.16; net11.0: 11.0.1) for GHSA-8g4q-xg66-9fp4, GHSA-jhxf-6qff-p2jg and GHSA-mr7c-36pq-2g89. Both Durable Functions samples share those JSON pins and extension-host overrides for `Microsoft.AspNetCore.Mvc.Core` and `Microsoft.AspNetCore.Mvc.Formatters.Json` (2.3.15) and `Microsoft.AspNetCore.WebUtilities` (2.3.14). Updated other sample/test dependencies, including `Microsoft.AspNetCore.Mvc.NewtonsoftJson` (GHSA-ffhp-5cmr-mj35), and updated `YamlDotNet` to 18.1.1 (CVE-2026-142212).
 - *Enhancement:* Added host-neutral `UnitTestEx.DurableTask` (`7.1.0-preview`) for Generic/API/Functions testers. `DurableTask()` creates its fluent SDK-host builder on the existing tester. Includes SDK class discovery, application registry callbacks, scoped DI, activity mocks/verification, managed diagnostics and the separate method-level virtual-time context.
