@@ -36,6 +36,15 @@ namespace UnitTestEx
         IHttpMockScenarioTransition Times(Times times);
 
         /// <summary>
+        /// Indicates that the request query string must contain the parameter <paramref name="name"/> with the specified <paramref name="value"/>; may be specified multiple times, where all must match.
+        /// </summary>
+        /// <param name="name">The (unencoded) query parameter name; matched exactly (case-sensitive).</param>
+        /// <param name="value">The (unencoded) query parameter value; matched exactly (case-sensitive) against the URL-decoded request value(s).</param>
+        /// <returns>The <see cref="IHttpMockScenarioTransition"/> to support fluent-style method-chaining.</returns>
+        /// <remarks>See <see cref="IHttpMockRequest.WithQuery(string, string)"/> for the matching semantics. The built-in HTTP mock tiers support this matcher; other implementations may not.</remarks>
+        IHttpMockScenarioTransition WithQuery(string name, string value) => throw new NotSupportedException("This IHttpMockScenarioTransition implementation does not support query parameter matching.");
+
+        /// <summary>
         /// Indicates that the request must have a non-empty body, regardless of its content.
         /// </summary>
         /// <returns>The <see cref="IHttpMockScenarioTransition"/> to support fluent-style method-chaining.</returns>

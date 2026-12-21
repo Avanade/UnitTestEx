@@ -19,7 +19,7 @@ Use `await using` for per-test ownership. Shared `WithAspireTester<T>` fixtures 
 
 For xUnit pass `output: output` or establish ambient `UnitTestBase` context. Unexpected resource error logs fail tests by default. External HTTP mocking uses a real WireMock resource, not an in-process handler in the test process.
 
-For stateful provider flows, `AspireHttpMockClient.ScenarioAsync` declares transitions and returns a handle for state waits, reset and per-transition verification; the shared scenario types are in the root `UnitTestEx` namespace. Use `WithJsonBodyPartial(jsonOrValue, pathsToIgnore)` for partial JSON matching shared with the in-memory tier. See the [Aspire guide's stateful scenario example](https://github.com/Avanade/UnitTestEx/blob/main/docs/aspire.md#stateful-scenarios). `ApplyMappingAsync` remains available for advanced raw `MappingModel` configurations.
+For stateful provider flows, `AspireHttpMockClient.ScenarioAsync` declares transitions and returns a handle for state waits, reset and per-transition verification; the shared scenario types are in the root `UnitTestEx` namespace. Use `WithJsonBodyPartial(jsonOrValue, pathsToIgnore)` for partial JSON matching shared with the in-memory tier, and `WithQuery(name, value)` for order-independent query parameter matching. See the [Aspire guide's stateful scenario example](https://github.com/Avanade/UnitTestEx/blob/main/docs/aspire.md#stateful-scenarios). `ApplyMappingAsync` remains available for advanced raw `MappingModel` configurations.
 
 ## AI assistance and documentation
 

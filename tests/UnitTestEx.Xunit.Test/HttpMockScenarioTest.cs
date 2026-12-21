@@ -277,5 +277,58 @@ namespace UnitTestEx.Xunit.Test
             /// </summary>
             public Task VerifyAsync(System.Threading.CancellationToken cancellationToken = default) => _completion.Task;
         }
+
+        /// <summary>
+        /// Proves the shared query matcher accepts encoded, reordered parameters (ignoring extras) and rejects missing, different or differently-cased ones, for requests and scenario transitions.
+        /// </summary>
+        [Fact]
+        public async Task WithQuery_MatchesEncodedOrderIndependentParameters_ForRequestsAndScenarios()
+        {
+            var (_, client, hc) = Create();
+            var stub = await client.Request(HttpMethod.Post, "api/v1/users").WithQuery("activate", "true").WithQuery("note", "a b").Times(Times.Exactly(2)).WithNoBody().Respond.WithAsync(HttpStatusCode.Created);
+
+            Assert.Equal(HttpStatusCode.Created, (await hc.PostAsync("api/v1/users?activate=true&note=a%20b", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.Created, (await hc.PostAsync("api/v1/users?note=a+b&extra=1&activate=true", null)).StatusCode);
+            await Assert.ThrowsAsync<MockHttpClientException>(() => hc.PostAsync("api/v1/users?note=a%20b", null));
+            await Assert.ThrowsAsync<MockHttpClientException>(() => hc.PostAsync("api/v1/users?activate=false&note=a%20b", null));
+            await Assert.ThrowsAsync<MockHttpClientException>(() => hc.PostAsync("api/v1/users?Activate=true&note=a%20b", null));
+            await Assert.ThrowsAsync<MockHttpClientException>(() => hc.PostAsync("api/v1/users", null));
+            await stub.VerifyAsync();
+
+            var okta = await client.ScenarioAsync("okta-user", s =>
+                s.Request(HttpMethod.Post, "api/v1/okta/users").Named("create").WithQuery("activate", "true").WithNoBody()
+                    .From(HttpMockState.Initial).To("created").Respond.With(HttpStatusCode.OK));
+
+            await Assert.ThrowsAsync<MockHttpClientException>(() => hc.PostAsync("api/v1/okta/users?activate=false", null));
+            Assert.Equal(HttpMockState.Initial, await okta.GetStateAsync());
+            Assert.Equal(HttpStatusCode.OK, (await hc.PostAsync("api/v1/okta/users?activate=true", null)).StatusCode);
+            Assert.Equal(HttpMockState.Named("created"), await okta.GetStateAsync());
+            await okta.Transition("create").VerifyAsync();
+        }
+
+        /// <summary>
+        /// Proves query matcher validation: comma values and request URIs with an existing query string are rejected, and reordered query matchers are detected as scenario ambiguity.
+        /// </summary>
+        [Fact]
+        public async Task WithQuery_ValidatesValuesUriAndAmbiguity()
+        {
+            var (_, client, _) = Create();
+            Assert.Throws<ArgumentException>(() => client.Request(HttpMethod.Get, "users").WithQuery("ids", "1,2"));
+            Assert.Throws<ArgumentException>(() => client.Request(HttpMethod.Get, "users").WithQuery("", "1"));
+            Assert.Throws<InvalidOperationException>(() => client.Request(HttpMethod.Get, "users?x=1").WithQuery("activate", "true"));
+
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.ScenarioAsync("query-ambiguous", s =>
+            {
+                s.Request(HttpMethod.Get, "users").WithQuery("a", "1").WithQuery("b", "2").From(HttpMockState.Initial).To("x");
+                s.Request(HttpMethod.Get, "users").WithQuery("b", "2").WithQuery("a", "1").From(HttpMockState.Initial).To("y");
+            }));
+            Assert.Contains("ambiguous", ex.Message);
+
+            await client.ScenarioAsync("query-distinct", s =>
+            {
+                s.Request(HttpMethod.Get, "users").WithQuery("a", "1").From(HttpMockState.Initial).To("x");
+                s.Request(HttpMethod.Get, "users").WithQuery("a", "2").From(HttpMockState.Initial).To("y");
+            });
+        }
     }
 }

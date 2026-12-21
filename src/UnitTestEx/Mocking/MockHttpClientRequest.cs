@@ -31,6 +31,7 @@ namespace UnitTestEx.Mocking
         private string[] _pathsToIgnore = [];
         private bool _partialJson;
         private bool _traceRequestComparisons = false;
+        private readonly List<(string Name, string Value)> _query = [];
 
         /// <summary>
         /// Gets the static <see cref="System.Random"/> instance.
@@ -92,7 +93,7 @@ namespace UnitTestEx.Mocking
         internal bool HasSameMatcher(MockHttpClientRequest other)
         {
             if (_method != other._method || !string.Equals(_requestUri, other._requestUri, StringComparison.Ordinal) || _anyContent != other._anyContent
-                || !string.Equals(_mediaType, other._mediaType, StringComparison.InvariantCultureIgnoreCase))
+                || !string.Equals(_mediaType, other._mediaType, StringComparison.InvariantCultureIgnoreCase) || !new HashSet<(string, string)>(_query).SetEquals(other._query))
                 return false;
 
             if (_anyContent || _mediaType is null)
@@ -215,16 +216,34 @@ namespace UnitTestEx.Mocking
             if (request.Method != _method)
                 return false;
 
+            // Where query parameters are specified the path is matched without the query string, and the query parameters are matched independently (order-agnostic).
+            var requestUri = request.RequestUri!;
             var uri = new Uri(_requestUri ?? string.Empty, UriKind.RelativeOrAbsolute);
-            if (uri.IsAbsoluteUri)
+            if (_query.Count > 0)
             {
-                if (_client.IsBaseAddressSpecified && request.RequestUri != uri)
+                if (!HttpMockQuery.Matches(requestUri.Query, _query))
                     return false;
 
-                if (!_client.IsBaseAddressSpecified && !WebUtility.UrlDecode(request.RequestUri!.PathAndQuery).EndsWith(WebUtility.UrlDecode(uri.PathAndQuery)))
+                if (uri.IsAbsoluteUri)
+                {
+                    if (_client.IsBaseAddressSpecified && requestUri.GetLeftPart(UriPartial.Path) != uri.GetLeftPart(UriPartial.Path))
+                        return false;
+
+                    if (!_client.IsBaseAddressSpecified && !WebUtility.UrlDecode(requestUri.AbsolutePath).EndsWith(WebUtility.UrlDecode(uri.AbsolutePath)))
+                        return false;
+                }
+                else if (!WebUtility.UrlDecode(requestUri.AbsolutePath).EndsWith(WebUtility.UrlDecode(uri.OriginalString)))
                     return false;
             }
-            else if (!WebUtility.UrlDecode(request.RequestUri!.PathAndQuery).EndsWith(WebUtility.UrlDecode(uri.OriginalString)))
+            else if (uri.IsAbsoluteUri)
+            {
+                if (_client.IsBaseAddressSpecified && requestUri != uri)
+                    return false;
+
+                if (!_client.IsBaseAddressSpecified && !WebUtility.UrlDecode(requestUri.PathAndQuery).EndsWith(WebUtility.UrlDecode(uri.PathAndQuery)))
+                    return false;
+            }
+            else if (!WebUtility.UrlDecode(requestUri.PathAndQuery).EndsWith(WebUtility.UrlDecode(uri.OriginalString)))
                 return false;
 
             if (_anyContent)
@@ -284,7 +303,7 @@ namespace UnitTestEx.Mocking
         public override string ToString()
         {
             var hc = _client.GetHttpClient();
-            return $"<{_client.Name}> {_method} {(hc.BaseAddress == null ? _requestUri : new Uri(hc.BaseAddress!, _requestUri))} {ContentToString()} {(_mediaType == null ? string.Empty : $"({_mediaType})")}";
+            return $"<{_client.Name}> {_method} {(hc.BaseAddress == null ? _requestUri : new Uri(hc.BaseAddress!, _requestUri))}{HttpMockQuery.ToDisplay(_query)} {ContentToString()} {(_mediaType == null ? string.Empty : $"({_mediaType})")}";
         }
 
         /// <summary>
@@ -501,6 +520,22 @@ namespace UnitTestEx.Mocking
         }
 
         /// <summary>
+        /// Indicates that the request query string must contain the parameter <paramref name="name"/> with the specified <paramref name="value"/>; may be specified multiple times, where all must match.
+        /// </summary>
+        /// <param name="name">The (unencoded) query parameter name; matched exactly (case-sensitive) against the request's literal parameter name.</param>
+        /// <param name="value">The (unencoded) query parameter value; matched exactly (case-sensitive) against the URL-decoded request value(s).</param>
+        /// <returns>The <see cref="MockHttpClientRequest"/> to support fluent-style method-chaining.</returns>
+        /// <remarks>See <see cref="IHttpMockRequest.WithQuery(string, string)"/> for the matching semantics; these are consistent with the Aspire (WireMock.Net) tier.</remarks>
+        public MockHttpClientRequest WithQuery(string name, string value)
+        {
+            var parameter = HttpMockQuery.Validate(_requestUri, name, value);
+            if (!_query.Contains(parameter))
+                _query.Add(parameter);
+
+            return this;
+        }
+
+        /// <summary>
         /// Indicates whether the request content comparison differences should be trace logged to aid in debugging/troubleshooting.
         /// </summary>
         /// <returns>The <see cref="MockHttpClientRequest"/> to support fluent-style method-chaining.</returns>
@@ -547,6 +582,9 @@ namespace UnitTestEx.Mocking
 
         /// <inheritdoc/>
         IHttpMockRequest IHttpMockRequest.Times(Times times) => Times(times);
+
+        /// <inheritdoc/>
+        IHttpMockRequest IHttpMockRequest.WithQuery(string name, string value) => WithQuery(name, value);
 
         /// <inheritdoc/>
         IHttpMockRequestBody IHttpMockRequest.WithAnyBody() => WithAnyBody();

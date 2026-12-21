@@ -62,7 +62,7 @@ test.ReplaceHttpClientFactory(mock);
 
 Match the registered client name/base address and the actual outgoing request. Arrange mocks before invoking the application; verify expected calls with the mocking API described in the HTTP mocking guide.
 
-For stateful provider flows, declare transitions with `MockHttpClient.Scenario(...)`; `HttpMockState` and the shared scenario contracts are in the root `UnitTestEx` namespace. Use `WithJsonBodyPartial(jsonOrValue, pathsToIgnore)` for shared subset matching with the Aspire tier; extra object properties and trailing array elements are allowed, while pattern values still match.
+For stateful provider flows, declare transitions with `MockHttpClient.Scenario(...)`; `HttpMockState` and the shared scenario contracts are in the root `UnitTestEx` namespace. Use `WithJsonBodyPartial(jsonOrValue, pathsToIgnore)` for shared subset matching with the Aspire tier; extra object properties and trailing array elements are allowed, while pattern values still match. Use `WithQuery(name, value)` to require a query parameter (exact, case-sensitive name and URL-decoded value; order and extra parameters are ignored) rather than inspecting the request journal.
 
 `GenericTester.Run<TService>` resolves from the root provider. For scoped services use `ScopedType<TService>(scope => scope.Run(...).AssertValue(...))`. Do not resolve a scoped service from the root.
 

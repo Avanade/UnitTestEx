@@ -153,6 +153,24 @@ namespace UnitTestEx.Aspire.HttpMock
         }
 
         /// <summary>
+        /// Indicates that the request query string must contain the parameter <paramref name="name"/> with the specified <paramref name="value"/>; may be specified multiple times, where all must match.
+        /// </summary>
+        /// <param name="name">The (unencoded) query parameter name; matched exactly (case-sensitive) against the request's literal parameter name.</param>
+        /// <param name="value">The (unencoded) query parameter value; matched exactly (case-sensitive) against the URL-decoded request value(s).</param>
+        /// <returns>The <see cref="AspireHttpMockRequest"/> to support fluent-style method-chaining.</returns>
+        /// <remarks>Translates to a WireMock.Net query parameter (<c>Params</c>) matcher with an exact value matcher; see <see cref="IHttpMockRequest.WithQuery(string, string)"/> for the matching semantics.</remarks>
+        public AspireHttpMockRequest WithQuery(string name, string value)
+        {
+            var (n, v) = HttpMockQuery.Validate(Rule.Path as string, name, value);
+            var parameters = Rule.Params?.ToList() ?? [];
+            if (!parameters.Any(p => p.Name == n && p.Matchers?.FirstOrDefault()?.Pattern as string == v))
+                parameters.Add(new ParamModel { Name = n, IgnoreCase = false, Matchers = [new MatcherModel { Name = "ExactMatcher", Pattern = v }] });
+
+            Rule.Params = parameters.OrderBy(p => p.Name, StringComparer.Ordinal).ThenBy(p => p.Matchers?.FirstOrDefault()?.Pattern as string, StringComparer.Ordinal).ToList();
+            return this;
+        }
+
+        /// <summary>
         /// Indicates that the request must have a non-empty body, regardless of its content.
         /// </summary>
         /// <returns>The <see cref="AspireHttpMockRequestBody"/> to continue the fluent-style configuration.</returns>
@@ -395,6 +413,9 @@ namespace UnitTestEx.Aspire.HttpMock
 
         /// <inheritdoc/>
         IHttpMockRequest IHttpMockRequest.Times(Times times) => Times(times);
+
+        /// <inheritdoc/>
+        IHttpMockRequest IHttpMockRequest.WithQuery(string name, string value) => WithQuery(name, value);
 
         /// <inheritdoc/>
         IHttpMockRequestBody IHttpMockRequest.WithAnyBody() => WithAnyBody();

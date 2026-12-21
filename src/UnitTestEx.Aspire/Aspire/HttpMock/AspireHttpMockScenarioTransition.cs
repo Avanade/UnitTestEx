@@ -98,6 +98,14 @@ namespace UnitTestEx.Aspire.HttpMock
         public AspireHttpMockScenarioTransition To(HttpMockState state) => Configure(() => _to = state);
 
         /// <summary>
+        /// Indicates that the request query string must contain the parameter <paramref name="name"/> with the specified <paramref name="value"/> (see <see cref="AspireHttpMockRequest.WithQuery(string, string)"/>).
+        /// </summary>
+        /// <param name="name">The (unencoded) query parameter name; matched exactly (case-sensitive).</param>
+        /// <param name="value">The (unencoded) query parameter value; matched exactly (case-sensitive) against the URL-decoded request value(s).</param>
+        /// <returns>The <see cref="AspireHttpMockScenarioTransition"/> to support fluent-style method-chaining.</returns>
+        public AspireHttpMockScenarioTransition WithQuery(string name, string value) => Configure(() => _request.WithQuery(name, value));
+
+        /// <summary>
         /// Indicates that the request must have a non-empty body, regardless of its content (see <see cref="AspireHttpMockRequest.WithAnyBody"/>).
         /// </summary>
         /// <returns>The <see cref="AspireHttpMockScenarioTransition"/> to support fluent-style method-chaining.</returns>
@@ -227,6 +235,9 @@ namespace UnitTestEx.Aspire.HttpMock
 
         /// <inheritdoc/>
         IHttpMockScenarioTransition IHttpMockScenarioTransition.Times(Times times) => Times(times);
+
+        /// <inheritdoc/>
+        IHttpMockScenarioTransition IHttpMockScenarioTransition.WithQuery(string name, string value) => WithQuery(name, value);
 
         /// <inheritdoc/>
         IHttpMockScenarioTransition IHttpMockScenarioTransition.WithAnyBody() => WithAnyBody();

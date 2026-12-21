@@ -94,6 +94,19 @@ mc.Request(HttpMethod.Post, "products/xyz").WithAnyBody().Respond.With(HttpStatu
 mc.Request(HttpMethod.Post, "products/abc").WithNoBody().Respond.With(HttpStatusCode.NoContent);
 ```
 
+### Query parameter matching
+
+`WithQuery(name, value)` requires a query parameter with the exact (case-sensitive) name and value; call it again to require more parameters. It is available on requests and scenario transitions in both tiers (and the shared `IHttpMockRequest`/`IHttpMockScenarioTransition` contracts), with the same semantics:
+
+- Parameter order and additional parameters are ignored; the path is then matched without its query string.
+- Request values are URL-decoded (`%20` and `+` both decode to a space) before comparison; specify the unencoded value.
+- Repeated parameters and comma-separated values (`ids=1,2`) are treated as multiple values, any of which can match, consistent with WireMock.Net. A value containing a comma is therefore rejected.
+- Use either `WithQuery` or a query string in the request URI, not both.
+
+``` csharp
+mc.Request(HttpMethod.Post, "api/v1/users").WithQuery("activate", "true").WithJsonBody(new { profile = new { login } }).Respond.With(HttpStatusCode.OK);
+```
+
 > In-process (Tier 1), where more than one stub matches a request, the **most recently** configured one wins (Moq semantics), so register catch-alls such as `WithAnyBody()` first and more specific stubs after.
 
 <br/>

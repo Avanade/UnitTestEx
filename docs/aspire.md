@@ -147,7 +147,7 @@ await payment.WaitForStateAsync("captured", TimeSpan.FromSeconds(30));
 await payment.Transition("capture").VerifyAsync();
 ```
 
-`HttpMockState` and the shared scenario contracts are in the root `UnitTestEx` namespace, so scenario consumers do not need to import `UnitTestEx.Mocking` (which also contains a separate `MockHttpClientFactory` type). The same `WithJsonBodyPartial(jsonOrValue, pathsToIgnore)` matcher is available on regular requests and scenario transitions in both tiers.
+`HttpMockState` and the shared scenario contracts are in the root `UnitTestEx` namespace, so scenario consumers do not need to import `UnitTestEx.Mocking` (which also contains a separate `MockHttpClientFactory` type). The same `WithJsonBodyPartial(jsonOrValue, pathsToIgnore)` matcher is available on regular requests and scenario transitions in both tiers, as is `WithQuery(name, value)` for order-independent query parameter matching (see [query parameter matching](./http-client-mocking.md#query-parameter-matching)); for example, `s.Request(HttpMethod.Post, "/api/v1/users").WithQuery("activate", "true")`.
 
 This example drives the mock directly to show the state changes. In an application test, exercise the application resource and verify the mock after it calls the provider.
 

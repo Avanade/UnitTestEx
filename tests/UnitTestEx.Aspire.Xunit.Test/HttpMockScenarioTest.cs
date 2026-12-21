@@ -268,5 +268,49 @@ namespace UnitTestEx.Aspire.Xunit.Test
             Assert.Equal(HttpStatusCode.OK, validScenarioRequest.StatusCode);
             Assert.Equal(HttpMockState.Named("matched"), await scenario.GetStateAsync());
         }
+
+        /// <summary>
+        /// Proves the shared query matcher translates to WireMock.Net parameter matching with the same semantics as Tier 1: encoded, reordered parameters (ignoring extras) match; missing,
+        /// different or differently-cased ones do not; for requests and scenario transitions, including order-agnostic ambiguity validation.
+        /// </summary>
+        [Fact]
+        public async Task HttpMock_WithQuery_MatchesEncodedOrderIndependentParameters_ForRequestsAndScenarios()
+        {
+            await using var tester = AspireTester.Create<Projects.UnitTestEx_Aspire_AppHost>()
+                .ErrorWhenLogContains(LogLevel.None);
+            await tester.WaitForResourceAsync("mockhost");
+
+            IHttpMockClient client = tester.HttpMock("mockhost");
+            var stub = await client.Request(HttpMethod.Post, "/api/v1/users").WithQuery("activate", "true").WithQuery("note", "a b").Times(Times.Exactly(2)).WithNoBody().Respond.WithAsync(HttpStatusCode.Created);
+
+            using var httpClient = ((IHttpClientSource)tester).CreateHttpClient("mockhost");
+            async Task<HttpStatusCode> PostAsync(string uri) { using var res = await httpClient.PostAsync(uri, null); return res.StatusCode; }
+
+            Assert.Equal(HttpStatusCode.Created, await PostAsync("/api/v1/users?activate=true&note=a%20b"));
+            Assert.Equal(HttpStatusCode.Created, await PostAsync("/api/v1/users?note=a+b&extra=1&activate=true"));
+            Assert.Equal(HttpStatusCode.NotFound, await PostAsync("/api/v1/users?note=a%20b"));
+            Assert.Equal(HttpStatusCode.NotFound, await PostAsync("/api/v1/users?activate=false&note=a%20b"));
+            Assert.Equal(HttpStatusCode.NotFound, await PostAsync("/api/v1/users?Activate=true&note=a%20b"));
+            Assert.Equal(HttpStatusCode.NotFound, await PostAsync("/api/v1/users"));
+            await stub.VerifyAsync();
+
+            var okta = await client.ScenarioAsync("okta-user", s =>
+                s.Request(HttpMethod.Post, "/api/v1/okta/users").Named("create").WithQuery("activate", "true").WithNoBody()
+                    .From(HttpMockState.Initial).To("created").Respond.With(HttpStatusCode.OK));
+
+            Assert.Equal(HttpStatusCode.NotFound, await PostAsync("/api/v1/okta/users?activate=false"));
+            Assert.Equal(HttpMockState.Initial, await okta.GetStateAsync());
+            Assert.Equal(HttpStatusCode.OK, await PostAsync("/api/v1/okta/users?activate=true"));
+            Assert.Equal(HttpMockState.Named("created"), await okta.GetStateAsync());
+            await okta.Transition("create").VerifyAsync();
+
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.ScenarioAsync("query-ambiguous", s =>
+            {
+                s.Request(HttpMethod.Get, "/users").WithQuery("a", "1").WithQuery("b", "2").From(HttpMockState.Initial).To("x");
+                s.Request(HttpMethod.Get, "/users").WithQuery("b", "2").WithQuery("a", "1").From(HttpMockState.Initial).To("y");
+            }));
+            Assert.Contains("ambiguous", ex.Message);
+            Assert.Throws<ArgumentException>(() => client.Request(HttpMethod.Get, "/users").WithQuery("ids", "1,2"));
+        }
     }
 }
