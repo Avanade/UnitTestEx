@@ -48,6 +48,8 @@ For xUnit supply `Create<TAppHost>(output: output)` or use ambient `UnitTestBase
 
 Aspire HTTP mocks need a real WireMock resource declared by the AppHost. Use the documented `HttpMock`/`AspireHttpMockClient` API against that resource. Do not substitute core in-process `MockHttpClientFactory` and claim it intercepts another process's requests. Configure consumer resource endpoints accordingly.
 
+For stateful provider lifecycles, use `ScenarioAsync(name, configure)` with `HttpMockState.Initial`, `From`/`In`, and `To`; omitted destinations preserve state, and `.To(HttpMockState.Initial)` explicitly resets it. Use the returned handle's state waits, reset, and named transition verification. For advanced WireMock mappings use `ApplyMappingAsync` so the mapping GUID remains verifiable. See the [stateful scenario guide](https://github.com/Avanade/UnitTestEx/blob/main/docs/aspire.md#stateful-scenarios).
+
 WireMock does not read GET/HEAD bodies by default; do not rely on body matchers for those requests. Do not disable error detection merely to make a failing integration test green; scope exclusions to known expected noise.
 
 Run only the relevant integration selection, check prerequisites and report missing infrastructure explicitly. A passing local-emulator test does not establish deployed cloud authentication, scale or delivery guarantees.

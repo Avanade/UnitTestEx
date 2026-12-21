@@ -117,6 +117,48 @@ _Note:_ `WithJsonBodyUsingUnitTestExComparer` requires the target resource to ha
 
 The same shared interface also brings across Tier 1's [YAML/JSON configuration](./http-client-mocking.md#yamljson-configuration) - `await tester.HttpMock("erp").WithRequestsFromResourceAsync<MyTestClass>("my.mock.unittestex.yaml")` loads the exact same embedded resource schema against a real WireMock.Net resource.
 
+### Stateful scenarios
+
+Use `ScenarioAsync` when a provider's response depends on prior calls, such as authorizing and then capturing or voiding a payment. Include a correlation identifier in the scenario name for state isolation and in the request matchers so overlapping scenarios can distinguish their traffic:
+
+```csharp
+using UnitTestEx.Mocking;
+
+var reference = "order-123";
+var authorizationId = "auth-123";
+var payment = await tester.HttpMock("erp").ScenarioAsync($"payment-{authorizationId}", s =>
+{
+    s.Request(HttpMethod.Post, "api/payments/authorizations")
+        .WithJsonBody(new { reference, amount = 0m }, "amount")
+        .From(HttpMockState.Initial).To("authorized")
+        .Respond.WithJson(new { id = authorizationId, status = "approved" });
+
+    s.Request(HttpMethod.Get, $"api/payments/authorizations/{authorizationId}")
+        .In("authorized")
+        .Respond.WithJson(new { id = authorizationId, status = "authorized" });
+
+    s.Request(HttpMethod.Post, $"api/payments/authorizations/{authorizationId}/capture")
+        .From("authorized", "captured").To("captured").Named("capture")
+        .Respond.With(HttpStatusCode.OK);
+});
+
+tester.Http("erp").Run(HttpMethod.Post, "api/payments/authorizations", new { reference, amount = 25m }).AssertOK();
+tester.Http("erp").Run(HttpMethod.Get, $"api/payments/authorizations/{authorizationId}").AssertOK();
+tester.Http("erp").Run(HttpMethod.Post, $"api/payments/authorizations/{authorizationId}/capture").AssertOK();
+await payment.WaitForStateAsync("captured", TimeSpan.FromSeconds(30));
+await payment.Transition("capture").VerifyAsync();
+```
+
+This example drives the mock directly to show the state changes. In an application test, exercise the application resource and verify the mock after it calls the provider.
+
+The scenario wrapper handles two WireMock.Net details for you: its initial state is `null` (not `"Started"`), represented by `HttpMockState.Initial`; and a matched mapping with no `SetStateTo` resets the scenario. A scenario must include a transition from `Initial` to a named state. Transitions preserve their source state by default, so reads do not reset it. Use `.To(HttpMockState.Initial)` when an explicit reset transition is intended. `From`/`In` with multiple states creates one mapping per source state, while verification aggregates those mappings.
+
+`AspireHttpMockScenario` exposes `GetStateAsync`, bounded `WaitForStateAsync`, and `ResetAsync` (this scenario only, retaining its mappings and journal). Use `Transition(name)` to verify a transition labeled with `.Named(name)`, or call `payment.VerifyAsync()` to check every transition configured with `.Times(...)`.
+
+`AspireHttpMockedRequest.VerifyAsync` checks current journal counts; use `VerifyEventuallyAsync(timeout)` when a background flow may issue the request later. The client also provides `ReceivedAsync(method, path, bodyContains)` for a point-in-time journal query and `AssertNoUnmatchedRequestsAsync()` to fail with unmatched requests. `ReceivedAsync` compares against WireMock.Net's decoded path (for example, `/a b`, not `/a%20b`); request-journal state is shared by tests using the same server resource, so isolate it between tests.
+
+For WireMock.Net features not covered by the fluent API, `ApplyMappingAsync(mapping, expectedTimes)` posts a raw `MappingModel` while assigning or retaining its mapping GUID for later verification. Raw mappings do not inherit the scenario defaults above: set `SetStateTo` to `WhenStateIs` to preserve a named state, or to another state to advance.
+
 ### Pre-seeding stubs from `AppHost.cs`
 
 `tester.HttpMock(resourceName)` requires an `AspireTester` - fine for tests, but not when a developer just wants to `aspire run`/`dotnet run` the `AppHost` directly (exploratory/manual use, no test in sight) - any un-stubbed external dependency will simply fail with a connection error. The `DistributedApplication.HttpMock(resourceName, endpointName?, jsonComparerOptions?)` extension method (also on `UnitTestEx.Aspire`, alongside `AddMockHostProject`/`WithMockHostEnvironment`) exposes the exact same fluent `AspireHttpMockClient` API directly against a started `DistributedApplication` - no tester required - so `AppHost.cs` itself can pre-seed sensible default stubs:
@@ -301,6 +343,7 @@ Automatic failure diagnostics and failed-start reset/disposal | [`FailureDiagnos
 Failing on resource error logs | [`ErrorWhenLogContains_DefaultsToEnabled_ThrowsWithoutExplicitRegistration`](../tests/UnitTestEx.Aspire.Xunit.Test/AspireTesterTest.cs), [`ErrorWhenLogContains_ExcludeWildcard_SuppressesOtherwiseViolatingEntry`](../tests/UnitTestEx.Aspire.Xunit.Test/AspireTesterTest.cs), [`ErrorWhenLogContains_ChecksOnFinalCheckpoint_ForActivityNotDrainedByHttp`](../tests/UnitTestEx.Aspire.Xunit.Test/AspireTesterTest.cs)
 Asserting log content | [`AssertLogContains_FindsExpectedText_AcrossAllOrASpecificResource`](../tests/UnitTestEx.Aspire.Xunit.Test/AspireTesterTest.cs), [`AssertLogNotContains_ThrowsWhenTextFound`](../tests/UnitTestEx.Aspire.Xunit.Test/AspireTesterTest.cs), [`ResetLogs_DiscardsPreviouslyCapturedEntries`](../tests/UnitTestEx.Aspire.Xunit.Test/AspireTesterTest.cs)
 Stubbing external dependencies (WireMock) | [`HttpMock_StubsExternalMockHostDependency_Product`](../tests/UnitTestEx.Aspire.Xunit.Test/AspireTesterTest.cs), [`HttpMock_WithSequenceAsync_ReturnsResponsesInOrderThenExhausts`](../tests/UnitTestEx.Aspire.Xunit.Test/AspireTesterTest.cs), [`HttpMock_WithJsonBody_PathsToIgnore_IgnoresSpecifiedProperty`](../tests/UnitTestEx.Aspire.Xunit.Test/AspireTesterTest.cs)
+Stateful scenarios, replay, raw mappings and request-journal helpers | [`Scenario_StartsInitial_PreservesStateAndSupportsReplay`](../tests/UnitTestEx.Aspire.Xunit.Test/HttpMockScenarioTest.cs), [`ApplyMappingAsync_RawScenarioWithoutDestinationResetsToInitial`](../tests/UnitTestEx.Aspire.Xunit.Test/HttpMockScenarioTest.cs), [`RequestJournal_ReceivedEventuallyAndUnmatchedHelpersWork`](../tests/UnitTestEx.Aspire.Xunit.Test/HttpMockScenarioTest.cs)
 Shared stubs across tiers (IHttpMockClient, YAML) | [`HttpMock_SharedInterface_ConfiguresIdenticallyAcrossTiers`](../tests/UnitTestEx.Aspire.Xunit.Test/AspireTesterTest.cs), [`HttpMock_WithRequestsFromResourceAsync_LoadsStubsFromYaml_IdenticallyToTier1`](../tests/UnitTestEx.Aspire.Xunit.Test/AspireTesterTest.cs)
 UnitTestEx JSON comparer in a self-hosted mock | [`HttpMock_WithJsonBodyUsingUnitTestExComparer_SelfHostedMockHost_MatchesUsingJsonElementComparerSemantics`](../tests/UnitTestEx.Aspire.Xunit.Test/AspireTesterTest.cs)
 User / set-up flow | [`UseSetUp_And_UseUser_FlowThroughToHttpRequestSend`](../tests/UnitTestEx.Aspire.Xunit.Test/AspireTesterTest.cs)

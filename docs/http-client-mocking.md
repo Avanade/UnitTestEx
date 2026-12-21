@@ -124,6 +124,36 @@ mc.Request(HttpMethod.Get, "products/xyz").Respond.WithSequence(s =>
 
 <br/>
 
+## Stateful scenarios
+
+`MockHttpClient` supports stateful request/response scenarios for in-process (Tier 1) tests. Use `HttpMockState.Initial` for the initial state, declare each transition's source with `From`/`In`, and choose its destination with `To`; a transition without `To` preserves its current state:
+
+```csharp
+var mcf = MockHttpClientFactory.Create();
+var mc = mcf.CreateClient("payments", new Uri("https://payments"));
+var payment = mc.Scenario("payment-123", s =>
+{
+    s.Request(HttpMethod.Post, "api/authorizations")
+        .WithJsonBody(new { reference = "order-123" })
+        .From(HttpMockState.Initial).To("authorized")
+        .Respond.WithJson(new { id = "auth-123", status = "approved" });
+
+    s.Request(HttpMethod.Get, "api/authorizations/auth-123")
+        .In("authorized")
+        .Respond.WithJson(new { id = "auth-123", status = "authorized" });
+
+    s.Request(HttpMethod.Post, "api/authorizations/auth-123/capture")
+        .From("authorized", "captured").To("captured")
+        .Respond.With(HttpStatusCode.OK);
+});
+```
+
+`MockHttpClientScenario` provides state reads, bounded state waits, reset and transition-level verification. The shared `IHttpMockClient` contract exposes the same scenario semantics asynchronously so test setup can be reused across tiers; Aspire applies mappings to a real WireMock.Net server and offers a corresponding handle.
+
+Scenario state is not a request-routing discriminator: requests still need distinct paths, bodies or other matchers when separate scenarios could otherwise match the same traffic. The Aspire implementation handles WireMock.Net's `null` initial state and its default reset-on-missing-destination behavior; Tier 1 keeps state in memory and gates each Moq request setup on the current state.
+
+<br/>
+
 ## Delay
 
 A delay (sleep) can be simulated so a response is not always immediate. This can be specified as a fixed value, or randomly generated using a from and to.
@@ -218,6 +248,7 @@ No body (absent or zero-length) | [`Interface_Request_WithNoBody_MatchesAbsentOr
 JSON response from resource | [`UriAndBody_WithJsonResponse3`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs)
 Verify call counts (Times) | [`VerifyMock_Executed`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs), [`VerifyMock_NotExecuted_Times`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs)
 Sequence | [`MockSequence`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs), [`MockSequence_Body`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs)
+Stateful scenarios | [`Scenario_Lifecycle_StartsInitial_PreservesStateOnReads_ReplaysFromMultipleSources`](../tests/UnitTestEx.Xunit.Test/HttpMockScenarioTest.cs), [`Scenario_StartsInitial_PreservesStateAndSupportsReplay`](../tests/UnitTestEx.Aspire.Xunit.Test/HttpMockScenarioTest.cs)
 Delay | [`MockDelay`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs), [`MockSequenceDelay`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs)
 Reuse / reset / change on the fly | [`MockReuseSameAndReset`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs), [`MockOnTheFlyChange`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs)
 Default (unnamed) HttpClient | [`DefaultHttpClient`](../tests/UnitTestEx.NUnit.Test/MockHttpClientTest.cs)
