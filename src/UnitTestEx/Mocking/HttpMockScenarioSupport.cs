@@ -80,7 +80,15 @@ namespace UnitTestEx.Mocking
         /// Waits (polling the <paramref name="getState"/> function) until the scenario reaches the specified <paramref name="state"/>, honouring the overall <paramref name="timeout"/> even during a
         /// (potentially slow) state retrieval.
         /// </summary>
-        internal static async Task WaitForStateAsync(string name, Func<CancellationToken, Task<HttpMockState>> getState, HttpMockState state, TimeSpan timeout, TimeSpan? interval, CancellationToken cancellationToken)
+        /// <param name="name">The scenario name.</param>
+        /// <param name="getState">The function that reads the current state.</param>
+        /// <param name="state">The expected state.</param>
+        /// <param name="timeout">The maximum time to poll for state.</param>
+        /// <param name="interval">The polling interval.</param>
+        /// <param name="cancellationToken">The caller's cancellation token.</param>
+        /// <param name="getTimeoutDetails">An optional, best-effort diagnostic lookup after the state wait times out.</param>
+        internal static async Task WaitForStateAsync(string name, Func<CancellationToken, Task<HttpMockState>> getState, HttpMockState state, TimeSpan timeout, TimeSpan? interval,
+            CancellationToken cancellationToken, Func<CancellationToken, Task<string?>>? getTimeoutDetails = null)
         {
             ValidateTimings(timeout, interval);
 
@@ -107,7 +115,17 @@ namespace UnitTestEx.Mocking
             }
             catch (OperationCanceledException) when (cts.IsCancellationRequested && !cancellationToken.IsCancellationRequested) { }
 
-            throw new MockHttpClientException($"Scenario '{name}' did not reach state {state} within {timeout}; the last observed state was {(last.HasValue ? last.Value.ToString() : "<not observed>")}.");
+            var message = $"Scenario '{name}' did not reach state {state} within {timeout}; the last observed state was {(last.HasValue ? last.Value.ToString() : "<not observed>")}.";
+            if (getTimeoutDetails is not null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var details = await getTimeoutDetails(cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (details is not null)
+                    message += Environment.NewLine + details;
+            }
+
+            throw new MockHttpClientException(message);
         }
 
         /// <summary>

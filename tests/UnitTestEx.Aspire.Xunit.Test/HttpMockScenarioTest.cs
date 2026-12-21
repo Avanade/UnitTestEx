@@ -6,12 +6,17 @@ using Moq;
 using System;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using UnitTestEx;
 using UnitTestEx.Abstractions;
 using UnitTestEx.Aspire.HttpMock;
 using UnitTestEx.Mocking;
 using WireMock.Admin.Mappings;
+using WireMock.Admin.Requests;
+using WireMock.Admin.Scenarios;
+using WireMock.Client;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -99,6 +104,79 @@ namespace UnitTestEx.Aspire.Xunit.Test
             var ex = await Assert.ThrowsAsync<MockHttpClientException>(() => scenario.WaitForStateAsync("never", TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(10)));
             Assert.Contains("reset-flow", ex.Message);
             Assert.Contains("last observed state was <Initial>", ex.Message);
+        }
+
+        /// <summary>
+        /// Proves that timeout diagnostics distinguish an unmatched provider call from no call and do not disclose request payloads.
+        /// </summary>
+        [Fact]
+        public async Task Scenario_WaitForStateTimeout_ShowsOnlyUncorrelatedUnmatchedRequestMetadata()
+        {
+            await using var tester = AspireTester.Create<Projects.UnitTestEx_Aspire_AppHost>().ErrorWhenLogContains(LogLevel.None);
+            await tester.WaitForResourceAsync("mockhost");
+
+            var scenario = await tester.HttpMock("mockhost").ScenarioAsync("provider", s =>
+                s.Request(HttpMethod.Post, "/provider/users").WithQuery("activate", "true").WithAnyBody()
+                    .From(HttpMockState.Initial).To("active").Respond.With());
+
+            var timeout = TimeSpan.FromMilliseconds(500);
+            var noCall = await Assert.ThrowsAsync<MockHttpClientException>(() => scenario.WaitForStateAsync("active", timeout));
+            Assert.Contains("last observed state was <Initial>", noCall.Message);
+            Assert.DoesNotContain("unmatched", noCall.Message);
+
+            using var client = ((IHttpClientSource)tester).CreateHttpClient("mockhost");
+            for (var i = 0; i < 3; i++)
+            {
+                using var unrelated = await client.GetAsync($"/unrelated/{i}");
+                Assert.Equal(HttpStatusCode.NotFound, unrelated.StatusCode);
+            }
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/provider/users?activate=wrong-query-secret") { Content = new StringContent("body-secret") };
+            request.Headers.Add("X-Test-Secret", "header-secret");
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+            var unmatched = await Assert.ThrowsAsync<MockHttpClientException>(() => scenario.WaitForStateAsync("active", timeout));
+            Assert.StartsWith(noCall.Message, unmatched.Message);
+            Assert.Contains("not correlated to this scenario", unmatched.Message);
+            Assert.Contains("POST /provider/users (query names: activate)", unmatched.Message);
+            Assert.Contains("GET /unrelated/2", unmatched.Message);
+            Assert.Contains("GET /unrelated/1", unmatched.Message);
+            Assert.DoesNotContain("/unrelated/0", unmatched.Message);
+            Assert.DoesNotContain("secret", unmatched.Message);
+            Assert.DoesNotContain("X-Test-Secret", unmatched.Message);
+        }
+
+        /// <summary>
+        /// Proves a failed journal lookup leaves the original timeout intact and caller cancellation during lookup is propagated.
+        /// </summary>
+        [Fact]
+        public async Task Scenario_WaitForStateTimeout_PreservesTimeoutOnJournalFailureAndPropagatesCancellation()
+        {
+            var admin = new Mock<IWireMockAdminApi>(MockBehavior.Strict);
+            admin.Setup(a => a.GetScenariosAsync(It.IsAny<CancellationToken>())).ReturnsAsync([new ScenarioStateModel { Name = "provider" }]);
+            admin.Setup(a => a.GetRequestsAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("Journal unavailable"));
+            (string? Name, AspireHttpMockedRequest Request, bool HasExpectation)[] transitions = [];
+            var scenario = (AspireHttpMockScenario)Activator.CreateInstance(typeof(AspireHttpMockScenario), BindingFlags.Instance | BindingFlags.NonPublic, null, ["provider", admin.Object, transitions], null)!;
+            var timeout = TimeSpan.FromMilliseconds(100);
+
+            var error = await Assert.ThrowsAsync<MockHttpClientException>(() => scenario.WaitForStateAsync("active", timeout));
+            Assert.Equal($"Scenario 'provider' did not reach state 'active' within {timeout}; the last observed state was <Initial>.", error.Message);
+            admin.Verify(a => a.GetRequestsAsync(It.IsAny<CancellationToken>()), Times.Once());
+
+            var pending = new TaskCompletionSource<System.Collections.Generic.IList<LogEntryModel>>();
+            admin.Setup(a => a.GetRequestsAsync(It.IsAny<CancellationToken>())).Returns(pending.Task);
+            var stalled = await Assert.ThrowsAsync<MockHttpClientException>(() => scenario.WaitForStateAsync("active", timeout).WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(error.Message, stalled.Message);
+
+            using var cancellation = new CancellationTokenSource();
+            admin.Setup(a => a.GetRequestsAsync(It.IsAny<CancellationToken>())).Returns(() =>
+            {
+                cancellation.Cancel();
+                return pending.Task;
+            });
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scenario.WaitForStateAsync("active", timeout, cancellationToken: cancellation.Token));
         }
 
         /// <summary>

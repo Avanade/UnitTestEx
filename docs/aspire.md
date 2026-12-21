@@ -155,6 +155,8 @@ The scenario wrapper handles two WireMock.Net details for you: its initial state
 
 `AspireHttpMockScenario` exposes `GetStateAsync`, bounded `WaitForStateAsync`, and `ResetAsync` (this scenario only, retaining its mappings and journal). Use `Transition(name)` to verify a transition labeled with `.Named(name)`, or call `payment.VerifyAsync()` to check every transition configured with `.Times(...)`.
 
+On a state timeout, `WaitForStateAsync` allows up to one extra second to query the shared WireMock.Net request journal. When available, it adds up to three recent unmatched requests (method, path and query parameter names only). These are clues, not proof that the requests belong to or stalled the scenario. An empty or unavailable journal leaves the timeout message unchanged.
+
 `AspireHttpMockedRequest.VerifyAsync` checks current journal counts; use `VerifyEventuallyAsync(timeout)` when a background flow may issue the request later. The client also provides `ReceivedAsync(method, path, bodyContains)` for a point-in-time journal query and `AssertNoUnmatchedRequestsAsync()` to fail with unmatched requests. `ReceivedAsync` compares against WireMock.Net's decoded path (for example, `/a b`, not `/a%20b`); request-journal state is shared by tests using the same server resource, so isolate it between tests.
 
 For WireMock.Net features not covered by the fluent API, `ApplyMappingAsync(mapping, expectedTimes)` posts a raw `MappingModel` while assigning or retaining its mapping GUID for later verification. Raw mappings do not inherit the scenario defaults above: set `SetStateTo` to `WhenStateIs` to preserve a named state, or to another state to advance.

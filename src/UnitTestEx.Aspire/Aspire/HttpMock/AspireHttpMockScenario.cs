@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using UnitTestEx.Mocking;
+using WireMock.Admin.Requests;
 using WireMock.Client;
 
 namespace UnitTestEx.Aspire.HttpMock
@@ -57,8 +58,52 @@ namespace UnitTestEx.Aspire.HttpMock
         }
 
         /// <inheritdoc/>
+        /// <remarks>On timeout, makes a brief, best-effort lookup of recent unmatched requests in the shared WireMock.Net journal. These entries are not correlated to this scenario.</remarks>
         public Task WaitForStateAsync(HttpMockState state, TimeSpan timeout, TimeSpan? interval = null, CancellationToken cancellationToken = default)
-            => HttpMockScenarioSupport.WaitForStateAsync(Name, GetStateAsync, state, timeout, interval, cancellationToken);
+            => HttpMockScenarioSupport.WaitForStateAsync(Name, GetStateAsync, state, timeout, interval, cancellationToken, GetTimeoutDetailsAsync);
+
+        /// <summary>
+        /// Summarizes up to three recent unmatched requests without including URLs, query values, headers or bodies.
+        /// </summary>
+        private async Task<string?> GetTimeoutDetailsAsync(CancellationToken cancellationToken)
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(1));
+
+            try
+            {
+                var entries = await _adminApi.GetRequestsAsync(cts.Token).WaitAsync(cts.Token).ConfigureAwait(false);
+                var lines = entries?.Where(e => e.MappingGuid is null && e.Request is { Path: { } path } && !path.StartsWith("/__admin", StringComparison.OrdinalIgnoreCase))
+                    .Select(e => e.Request!).OrderByDescending(r => r.DateTime).Take(3).Select(FormatUnmatchedRequest).ToArray();
+
+                return lines is { Length: > 0 }
+                    ? $"Recent unmatched WireMock.Net requests (not correlated to this scenario):{Environment.NewLine}- {string.Join($"{Environment.NewLine}- ", lines)}"
+                    : null;
+            }
+            catch (Exception)
+            {
+                // The journal is optional; keep the original timeout even if the admin endpoint fails.
+                cancellationToken.ThrowIfCancellationRequested();
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Formats only the method, path and up to five query parameter names.
+        /// </summary>
+        private static string FormatUnmatchedRequest(LogRequestModel request)
+        {
+            var query = request.Query is { Count: > 0 } parameters
+                ? $" (query names: {string.Join(", ", parameters.Keys.OrderBy(name => name, StringComparer.Ordinal).Take(5).Select(name => FormatJournalField(name, 40)))}{(parameters.Count > 5 ? ", ..." : string.Empty)})"
+                : string.Empty;
+            return $"{FormatJournalField(request.Method, 16)} {FormatJournalField(request.Path, 120)}{query}";
+        }
+
+        /// <summary>
+        /// Keeps journal fields short and on a single line.
+        /// </summary>
+        private static string FormatJournalField(string value, int maxLength)
+            => string.Concat(value.Take(maxLength).Select(c => char.IsControl(c) || c is '\u2028' or '\u2029' ? ' ' : c)) + (value.Length > maxLength ? "..." : string.Empty);
 
         /// <summary>
         /// Resets this scenario (only) back to its <see cref="HttpMockState.Initial"/> state; its mappings and the recorded request log are retained.
