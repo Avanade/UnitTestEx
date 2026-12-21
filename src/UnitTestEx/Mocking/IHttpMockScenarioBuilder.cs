@@ -2,8 +2,9 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Http;
+using UnitTestEx.Mocking;
 
-namespace UnitTestEx.Mocking
+namespace UnitTestEx
 {
     /// <summary>
     /// Provides the means to declare the request/response transitions of a stateful <see cref="IHttpMockScenario"/> (see <see cref="IHttpMockClient.ScenarioAsync(string, System.Action{IHttpMockScenarioBuilder}, System.Threading.CancellationToken)"/>).

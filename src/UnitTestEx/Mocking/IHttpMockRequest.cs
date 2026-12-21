@@ -70,6 +70,25 @@ namespace UnitTestEx.Mocking
         IHttpMockRequestBody WithJsonBody<T>(T value, params string[] pathsToIgnore);
 
         /// <summary>
+        /// Indicates that the request body must contain the specified JSON values while permitting additional object properties and trailing array elements.
+        /// </summary>
+        /// <param name="json">The JSON body pattern.</param>
+        /// <param name="pathsToIgnore">The paths to remove from the pattern before matching.</param>
+        /// <returns>The <see cref="IHttpMockRequestBody"/> to continue the fluent-style configuration.</returns>
+        /// <remarks>The built-in HTTP mock tiers support this explicitly partial comparison; values including <c>null</c> still must match. Other implementations may not support it.</remarks>
+        IHttpMockRequestBody WithJsonBodyPartial([StringSyntax(StringSyntaxAttribute.Json)] string json, params string[] pathsToIgnore) => throw new NotSupportedException("This IHttpMockRequest implementation does not support partial JSON matching.");
+
+        /// <summary>
+        /// Indicates that the request body must contain the JSON serialized values of the specified <paramref name="value"/> while permitting additional object properties and trailing array elements.
+        /// </summary>
+        /// <typeparam name="T">The value <see cref="Type"/>.</typeparam>
+        /// <param name="value">The value to serialize as the JSON body pattern.</param>
+        /// <param name="pathsToIgnore">The paths to remove from the pattern before matching.</param>
+        /// <returns>The <see cref="IHttpMockRequestBody"/> to continue the fluent-style configuration.</returns>
+        /// <remarks>The built-in HTTP mock tiers support this explicitly partial comparison; values including <c>null</c> still must match. Other implementations may not support it.</remarks>
+        IHttpMockRequestBody WithJsonBodyPartial<T>(T value, params string[] pathsToIgnore) => throw new NotSupportedException("This IHttpMockRequest implementation does not support partial JSON matching.");
+
+        /// <summary>
         /// Indicates that the request body must match the specified <paramref name="text"/> exactly, with a <see cref="MediaTypeNames.Text.Plain"/> media type.
         /// </summary>
         /// <param name="text">The exact body text to match.</param>

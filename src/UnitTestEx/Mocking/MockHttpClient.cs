@@ -30,6 +30,7 @@ namespace UnitTestEx.Mocking
         private readonly Uri? _baseAddress;
         private readonly List<MockHttpClientRequest> _requests = [];
         private readonly List<MockHttpClientScenario> _scenarios = [];
+        private readonly HashSet<string> _pendingScenarioNames = new(StringComparer.Ordinal);
         private readonly object _lock = new();
         private HttpClient? _httpClient;
         private bool _noMocking;
@@ -225,13 +226,16 @@ namespace UnitTestEx.Mocking
         /// accounted for.</para></remarks>
         public void WithoutMocking(params Type[] excludeTypes)
         {
-            if (_requests.Count > 0)
-                throw new InvalidOperationException($"{nameof(WithoutMocking)} is not supported where a {nameof(Request)} has already been specified.");
+            lock (_lock)
+            {
+                if (_requests.Count > 0 || _scenarios.Count > 0 || _pendingScenarioNames.Count > 0)
+                    throw new InvalidOperationException($"{nameof(WithoutMocking)} is not supported where a {nameof(Request)} or {nameof(Scenario)} has already been specified.");
 
-            _noMocking = true;
-            _excludeTypes = excludeTypes;
-            _useHttpMessageHandlers = true;
-            _useHttpClientConfigurations = true;
+                _noMocking = true;
+                _excludeTypes = excludeTypes;
+                _useHttpMessageHandlers = true;
+                _useHttpClientConfigurations = true;
+            }
         }
 
         /// <summary>
@@ -267,29 +271,39 @@ namespace UnitTestEx.Mocking
         /// anything is applied. <see cref="Verify"/> also verifies each scenario's transitions that specified an explicit <see cref="MockHttpClientScenarioTransition.Times(Times)"/>.</remarks>
         public MockHttpClientScenario Scenario(string name, Action<MockHttpClientScenarioBuilder> configure)
         {
-            if (_noMocking)
-                throw new InvalidOperationException($"{nameof(Scenario)} is not supported where {nameof(WithoutMocking)} has been specified.");
-
             HttpMockScenarioSupport.ValidateName(name);
             ArgumentNullException.ThrowIfNull(configure);
 
             lock (_lock)
             {
-                if (_scenarios.Exists(s => s.Name == name))
+                if (_noMocking)
+                    throw new InvalidOperationException($"{nameof(Scenario)} is not supported where {nameof(WithoutMocking)} has been specified.");
+
+                if (_scenarios.Exists(s => s.Name == name) || !_pendingScenarioNames.Add(name))
                     throw new InvalidOperationException($"Scenario '{name}' already exists; a scenario name must be unique for the client.");
             }
 
-            var builder = new MockHttpClientScenarioBuilder(this);
-            configure(builder);
-            HttpMockScenarioSupport.Validate(name, [.. builder.Transitions.Select(t => t.Descriptor)]);
-
-            var scenario = new MockHttpClientScenario(name, builder.Transitions);
-            lock (_lock)
+            try
             {
-                _scenarios.Add(scenario);
-            }
+                var builder = new MockHttpClientScenarioBuilder(this);
+                configure(builder);
+                HttpMockScenarioSupport.Validate(name, [.. builder.Transitions.Select(t => t.Descriptor)]);
 
-            return scenario;
+                lock (_lock)
+                {
+                    var scenario = new MockHttpClientScenario(name, builder.Transitions);
+                    _scenarios.Add(scenario);
+                    _pendingScenarioNames.Remove(name);
+                    return scenario;
+                }
+            }
+            catch
+            {
+                lock (_lock)
+                    _pendingScenarioNames.Remove(name);
+
+                throw;
+            }
         }
 
         /// <summary>

@@ -45,15 +45,25 @@ namespace UnitTestEx.Mocking
             foreach (var g in transitions.Where(t => t.Name is not null).GroupBy(t => t.Name!, StringComparer.Ordinal).Where(g => g.Count() > 1))
                 errors.Add($"Transition name '{g.Key}' is declared more than once.");
 
-            var seen = new Dictionary<(string Key, HttpMockState State), HttpMockScenarioTransitionDescriptor>();
+            var seen = new List<(HttpMockScenarioTransitionDescriptor Transition, HttpMockState State)>();
             foreach (var t in transitions)
             {
                 foreach (var state in t.From)
                 {
-                    if (seen.TryGetValue((t.RuleKey, state), out var other))
+                    HttpMockScenarioTransitionDescriptor? other = null;
+                    foreach (var item in seen)
+                    {
+                        if (item.State == state && t.MatchesSameRequest(item.Transition.RuleMatcher))
+                        {
+                            other = item.Transition;
+                            break;
+                        }
+                    }
+
+                    if (other is not null)
                         errors.Add($"Transition {t.Display} is ambiguous: an identical request is already declared from state {state}{(ReferenceEquals(other, t) ? " within the same transition" : $" by transition {other.Display}")}.");
                     else
-                        seen.Add((t.RuleKey, state), t);
+                        seen.Add((t, state));
                 }
             }
 
@@ -95,7 +105,7 @@ namespace UnitTestEx.Mocking
                     await Task.Delay(delay < remaining ? delay : remaining, cts.Token).ConfigureAwait(false);
                 }
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested && !cancellationToken.IsCancellationRequested) { }
 
             throw new MockHttpClientException($"Scenario '{name}' did not reach state {state} within {timeout}; the last observed state was {(last.HasValue ? last.Value.ToString() : "<not observed>")}.");
         }
@@ -119,7 +129,8 @@ namespace UnitTestEx.Mocking
                 {
                     try
                     {
-                        await request.VerifyAsync(cts.Token).ConfigureAwait(false);
+                        await request.VerifyAsync(cts.Token).WaitAsync(cts.Token).ConfigureAwait(false);
+                        cts.Token.ThrowIfCancellationRequested();
                         return;
                     }
                     catch (MockHttpClientException ex) when (!ex.IsFinal)
@@ -135,7 +146,7 @@ namespace UnitTestEx.Mocking
                     await Task.Delay(delay < remaining ? delay : remaining, cts.Token).ConfigureAwait(false);
                 }
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested && !cancellationToken.IsCancellationRequested) { }
 
             throw last is null
                 ? new MockHttpClientException($"The request verification did not complete within {timeout}.")
@@ -159,9 +170,10 @@ namespace UnitTestEx.Mocking
     /// Represents the tier-neutral description of a declared scenario transition used for <see cref="HttpMockScenarioSupport.Validate"/>.
     /// </summary>
     /// <param name="Name">The optional transition name.</param>
-    /// <param name="RuleKey">The normalized key representing the transition's effective request matcher (two rules with the same key are indistinguishable).</param>
+    /// <param name="RuleMatcher">The tier-specific request matcher used for ambiguity comparison.</param>
+    /// <param name="MatchesSameRequest">Compares another tier-specific request matcher with this transition's matcher.</param>
     /// <param name="Display">The human-readable transition description used in validation messages.</param>
     /// <param name="From">The declared source states.</param>
     /// <param name="To">The declared destination state; <c>null</c> where state-preserving.</param>
-    internal sealed record HttpMockScenarioTransitionDescriptor(string? Name, string RuleKey, string Display, IReadOnlyList<HttpMockState> From, HttpMockState? To);
+    internal sealed record HttpMockScenarioTransitionDescriptor(string? Name, object RuleMatcher, Func<object, bool> MatchesSameRequest, string Display, IReadOnlyList<HttpMockState> From, HttpMockState? To);
 }

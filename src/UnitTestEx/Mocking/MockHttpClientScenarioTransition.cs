@@ -52,7 +52,7 @@ namespace UnitTestEx.Mocking
         /// <summary>
         /// Gets the tier-neutral descriptor used for validation.
         /// </summary>
-        internal HttpMockScenarioTransitionDescriptor Descriptor => new(Name, _request.RuleKey, Name is null ? $"'{_display}'" : $"'{Name}' ({_display})", _from, _to);
+        internal HttpMockScenarioTransitionDescriptor Descriptor => new(Name, _request, matcher => matcher is MockHttpClientRequest other && _request.HasSameMatcher(other), Name is null ? $"'{_display}'" : $"'{Name}' ({_display})", _from, _to);
 
         /// <summary>
         /// Gets the <see cref="MockHttpClientResponse"/> to (synchronously) configure the transition's response.
@@ -141,6 +141,23 @@ namespace UnitTestEx.Mocking
         public MockHttpClientScenarioTransition WithJsonBody([StringSyntax(StringSyntaxAttribute.Json)] string json, params string[] pathsToIgnore) => Configure(() => _request.WithJsonBody(json, pathsToIgnore));
 
         /// <summary>
+        /// Provides the expected request body as a partial JSON pattern; unlisted object properties and trailing array elements are permitted.
+        /// </summary>
+        /// <param name="json">The JSON pattern.</param>
+        /// <param name="pathsToIgnore">The paths to remove from the pattern before matching.</param>
+        /// <returns>The <see cref="MockHttpClientScenarioTransition"/> to support fluent-style method-chaining.</returns>
+        public MockHttpClientScenarioTransition WithJsonBodyPartial([StringSyntax(StringSyntaxAttribute.Json)] string json, params string[] pathsToIgnore) => Configure(() => _request.WithJsonBodyPartial(json, pathsToIgnore));
+
+        /// <summary>
+        /// Provides the expected request body as a partial JSON pattern; unlisted object properties and trailing array elements are permitted.
+        /// </summary>
+        /// <typeparam name="T">The value <see cref="Type"/>.</typeparam>
+        /// <param name="value">The value that will be converted to JSON.</param>
+        /// <param name="pathsToIgnore">The paths to remove from the pattern before matching.</param>
+        /// <returns>The <see cref="MockHttpClientScenarioTransition"/> to support fluent-style method-chaining.</returns>
+        public MockHttpClientScenarioTransition WithJsonBodyPartial<T>(T value, params string[] pathsToIgnore) => Configure(() => _request.WithJsonBodyPartial(value, pathsToIgnore));
+
+        /// <summary>
         /// Provides the expected request body using the JSON formatted embedded resource as the content.
         /// </summary>
         /// <typeparam name="TAssembly">The <see cref="Type"/> used to infer <see cref="Assembly"/> that contains the embedded resource.</typeparam>
@@ -222,6 +239,12 @@ namespace UnitTestEx.Mocking
 
         /// <inheritdoc/>
         IHttpMockScenarioTransition IHttpMockScenarioTransition.WithJsonBody<T>(T value, params string[] pathsToIgnore) => WithJsonBody(value, pathsToIgnore);
+
+        /// <inheritdoc/>
+        IHttpMockScenarioTransition IHttpMockScenarioTransition.WithJsonBodyPartial(string json, params string[] pathsToIgnore) => WithJsonBodyPartial(json, pathsToIgnore);
+
+        /// <inheritdoc/>
+        IHttpMockScenarioTransition IHttpMockScenarioTransition.WithJsonBodyPartial<T>(T value, params string[] pathsToIgnore) => WithJsonBodyPartial(value, pathsToIgnore);
 
         /// <inheritdoc/>
         IHttpMockScenarioTransition IHttpMockScenarioTransition.From(params HttpMockState[] states) => From(states);

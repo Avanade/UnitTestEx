@@ -147,6 +147,18 @@ namespace UnitTestEx.Xunit.Test
                 s.Request(HttpMethod.Post, "a").WithBody("one").From("x");
             }));
 
+            Assert.Contains("is ambiguous", await InvalidAsync(s =>
+            {
+                s.Request(HttpMethod.Post, "json").WithJsonBody("""{"id":1}""").From(HttpMockState.Initial).To("x");
+                s.Request(HttpMethod.Post, "json").WithJsonBody("""{ "id" : 1 }""").From(HttpMockState.Initial).To("y");
+            }));
+
+            Assert.Contains("is ambiguous", await InvalidAsync(s =>
+            {
+                s.Request(HttpMethod.Post, "ignored").WithJsonBody(new { id = "p1", amount = 1m }, "amount").From(HttpMockState.Initial).To("x");
+                s.Request(HttpMethod.Post, "ignored").WithJsonBody(new { id = "p1", amount = 2m }, "amount").From(HttpMockState.Initial).To("y");
+            }));
+
             Assert.Throws<ArgumentException>(() => (HttpMockState)" ");
             Assert.Throws<ArgumentException>(() => HttpMockState.Named(null!));
 
@@ -155,6 +167,27 @@ namespace UnitTestEx.Xunit.Test
 
             await client.ScenarioAsync("unique", s => s.Request(HttpMethod.Get, "a").From(HttpMockState.Initial).To("x"));
             Assert.Contains("already exists", (await Assert.ThrowsAsync<InvalidOperationException>(() => client.ScenarioAsync("unique", s => s.Request(HttpMethod.Get, "b").From(HttpMockState.Initial).To("x")))).Message);
+        }
+
+        /// <summary>
+        /// Proves scenario names are reserved during configuration and WithoutMocking rejects already configured scenarios.
+        /// </summary>
+        [Fact]
+        public void Scenario_RegistrationReservesNameAndBlocksWithoutMocking()
+        {
+            using var factory = MockHttpClientFactory.Create();
+            var client = factory.CreateClient("scenario-registration", new Uri("https://scenario-registration"));
+
+            var ex = Assert.Throws<InvalidOperationException>(() => client.Scenario("duplicate", outer =>
+            {
+                outer.Request(HttpMethod.Get, "first").From(HttpMockState.Initial).To("ready");
+                client.Scenario("duplicate", inner => inner.Request(HttpMethod.Get, "second").From(HttpMockState.Initial).To("ready"));
+            }));
+            Assert.Contains("already exists", ex.Message);
+
+            _ = client.Scenario("duplicate", s => s.Request(HttpMethod.Get, "first").From(HttpMockState.Initial).To("ready"));
+            ex = Assert.Throws<InvalidOperationException>(() => client.WithoutMocking());
+            Assert.Contains(nameof(client.Scenario), ex.Message);
         }
 
         [Fact]
@@ -184,6 +217,65 @@ namespace UnitTestEx.Xunit.Test
             ex = await Assert.ThrowsAsync<MockHttpClientException>(() => never.VerifyEventuallyAsync(TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(25)));
             Assert.Contains("was not satisfied within", ex.Message);
             Assert.Contains("invoked 0 times", ex.Message);
+        }
+
+        /// <summary>
+        /// Proves eventual verification bounds implementations that ignore cancellation.
+        /// </summary>
+        [Fact]
+        public async Task VerifyEventuallyAsync_TimesOutWhenRequestIgnoresCancellation()
+        {
+            var sw = Stopwatch.StartNew();
+            var request = (IHttpMockedRequest)new NeverCompletingMockedRequest();
+            var ex = await Assert.ThrowsAsync<MockHttpClientException>(() => request.VerifyEventuallyAsync(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(10)));
+            Assert.Contains("did not complete within", ex.Message);
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2));
+        }
+
+        /// <summary>
+        /// Proves partial JSON matching permits extra nested object properties but compares required array, null and scalar values consistently for request and scenario matchers.
+        /// </summary>
+        [Fact]
+        public async Task WithJsonBodyPartial_MatchesNestedObjectsArraysNullAndScalars_ForRequestsAndScenarios()
+        {
+            var (_, client, hc) = Create();
+            const string pattern = """{"id":"p1","details":{"active":true,"count":3,"memo":null},"lines":[{"sku":"A","quantity":2},{"sku":"B","quantity":1}]}""";
+            const string valid = """{"id":"p1","details":{"active":true,"count":3,"memo":null,"locale":"en","volatile":"runtime"},"lines":[{"sku":"A","quantity":2,"label":"one"},{"sku":"B","quantity":1,"label":"two"}],"extra":true}""";
+            const string wrongScalar = """{"id":"p1","details":{"active":true,"count":4,"memo":null,"locale":"en","volatile":"runtime"},"lines":[{"sku":"A","quantity":2},{"sku":"B","quantity":1}],"extra":true}""";
+            const string wrongNull = """{"id":"p1","details":{"active":true,"count":3,"memo":"not-null","locale":"en","volatile":"runtime"},"lines":[{"sku":"A","quantity":2},{"sku":"B","quantity":1}]}""";
+            const string missingNull = """{"id":"p1","details":{"active":true,"count":3,"locale":"en","volatile":"runtime"},"lines":[{"sku":"A","quantity":2},{"sku":"B","quantity":1}],"extra":true}""";
+            const string wrongArrayItem = """{"id":"p1","details":{"active":true,"count":3,"memo":null,"volatile":"runtime"},"lines":[{"sku":"X","quantity":2},{"sku":"B","quantity":1}]}""";
+            const string extraArrayElement = """{"id":"p1","details":{"active":true,"count":3,"memo":null,"volatile":"runtime"},"lines":[{"sku":"A","quantity":2},{"sku":"B","quantity":1},{"sku":"C","quantity":5}]}""";
+
+            var request = await client.Request(HttpMethod.Post, "partial/request")
+                .WithJsonBodyPartial("""{"id":"p1","details":{"active":true,"count":3,"memo":null,"volatile":"pattern"},"lines":[{"sku":"A","quantity":2},{"sku":"B","quantity":1}]}""", "details.volatile")
+                .Respond.WithAsync(HttpStatusCode.OK);
+
+            Assert.Equal(HttpStatusCode.OK, (await hc.PostAsync("partial/request", new StringContent(valid, System.Text.Encoding.UTF8, "application/json"))).StatusCode);
+            await Assert.ThrowsAsync<MockHttpClientException>(() => hc.PostAsync("partial/request", new StringContent(wrongScalar, System.Text.Encoding.UTF8, "application/json")));
+            await Assert.ThrowsAsync<MockHttpClientException>(() => hc.PostAsync("partial/request", new StringContent(wrongNull, System.Text.Encoding.UTF8, "application/json")));
+            await Assert.ThrowsAsync<MockHttpClientException>(() => hc.PostAsync("partial/request", new StringContent(missingNull, System.Text.Encoding.UTF8, "application/json")));
+            await Assert.ThrowsAsync<MockHttpClientException>(() => hc.PostAsync("partial/request", new StringContent(wrongArrayItem, System.Text.Encoding.UTF8, "application/json")));
+            Assert.Equal(HttpStatusCode.OK, (await hc.PostAsync("partial/request", new StringContent(extraArrayElement, System.Text.Encoding.UTF8, "application/json"))).StatusCode);
+            await request.VerifyAsync();
+
+            var scenario = await client.ScenarioAsync("partial-transition", s =>
+                s.Request(HttpMethod.Post, "partial/scenario").WithJsonBodyPartial(pattern)
+                    .From(HttpMockState.Initial).To("matched").Respond.With(HttpStatusCode.OK));
+            await Assert.ThrowsAsync<MockHttpClientException>(() => hc.PostAsync("partial/scenario", new StringContent(wrongScalar, System.Text.Encoding.UTF8, "application/json")));
+            Assert.Equal(HttpMockState.Initial, await scenario.GetStateAsync());
+            Assert.Equal(HttpStatusCode.OK, (await hc.PostAsync("partial/scenario", new StringContent(valid, System.Text.Encoding.UTF8, "application/json"))).StatusCode);
+            Assert.Equal(HttpMockState.Named("matched"), await scenario.GetStateAsync());
+        }
+
+        private sealed class NeverCompletingMockedRequest : IHttpMockedRequest
+        {
+            private readonly TaskCompletionSource<object> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            /// <summary>
+            /// Returns a task that deliberately ignores the supplied cancellation token.
+            /// </summary>
+            public Task VerifyAsync(System.Threading.CancellationToken cancellationToken = default) => _completion.Task;
         }
     }
 }

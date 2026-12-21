@@ -127,6 +127,20 @@ namespace UnitTestEx.Aspire.Xunit.Test
             }));
             Assert.Contains("ambiguous", ex.Message, StringComparison.OrdinalIgnoreCase);
 
+            ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.ScenarioAsync("json-whitespace-ambiguous", s =>
+            {
+                s.Request(HttpMethod.Post, "/same-json").WithJsonBody("""{"id":1}""").From(HttpMockState.Initial).To("active").Respond.With();
+                s.Request(HttpMethod.Post, "/same-json").WithJsonBody("""{ "id" : 1 }""").From(HttpMockState.Initial).To("other").Respond.With();
+            }));
+            Assert.Contains("ambiguous", ex.Message, StringComparison.OrdinalIgnoreCase);
+
+            ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.ScenarioAsync("ignored-json-ambiguous", s =>
+            {
+                s.Request(HttpMethod.Post, "/same-ignored").WithJsonBody(new { id = "p1", amount = 1m }, "amount").From(HttpMockState.Initial).To("active").Respond.With();
+                s.Request(HttpMethod.Post, "/same-ignored").WithJsonBody(new { id = "p1", amount = 2m }, "amount").From(HttpMockState.Initial).To("other").Respond.With();
+            }));
+            Assert.Contains("ambiguous", ex.Message, StringComparison.OrdinalIgnoreCase);
+
             Assert.Empty(await (await client.GetAdminApiAsync()).GetMappingsAsync());
 
             _ = await client.ScenarioAsync("duplicate-name", s =>
@@ -134,6 +148,12 @@ namespace UnitTestEx.Aspire.Xunit.Test
             ex = await Assert.ThrowsAsync<InvalidOperationException>(() => client.ScenarioAsync("duplicate-name", s =>
                 s.Request(HttpMethod.Get, "/second").From(HttpMockState.Initial).To("active").Respond.With()));
             Assert.Contains("already in use", ex.Message, StringComparison.OrdinalIgnoreCase);
+
+            _ = await client.ScenarioAsync("different-json-matchers", s =>
+            {
+                s.Request(HttpMethod.Post, "/different-matchers").WithJsonBody("""{"id":1}""").From(HttpMockState.Initial).To("strict").Respond.With();
+                s.Request(HttpMethod.Post, "/different-matchers").WithJsonBodyPartial("""{"id":1}""").From(HttpMockState.Initial).To("partial").Respond.With();
+            });
         }
 
         /// <summary>
@@ -198,6 +218,55 @@ namespace UnitTestEx.Aspire.Xunit.Test
             tester.Http("mockhost").Run(HttpMethod.Get, "/journal/unmatched").AssertNotFound();
             var ex = await Assert.ThrowsAsync<MockHttpClientException>(() => client.AssertNoUnmatchedRequestsAsync());
             Assert.Contains("/journal/unmatched", ex.Message);
+        }
+
+        /// <summary>
+        /// Proves partial JSON matching permits extra nested object properties but compares required array, null and scalar values consistently for request and scenario matchers.
+        /// </summary>
+        [Fact]
+        public async Task HttpMock_WithJsonBodyPartial_MatchesNestedObjectsArraysNullAndScalars()
+        {
+            await using var tester = AspireTester.Create<Projects.UnitTestEx_Aspire_AppHost>()
+                .ErrorWhenLogContains(LogLevel.None);
+            await tester.WaitForResourceAsync("mockhost");
+
+            const string pattern = """{"id":"p1","details":{"active":true,"count":3,"memo":null,"volatile":"pattern"},"lines":[{"sku":"A","quantity":2},{"sku":"B","quantity":1}]}""";
+            const string valid = """{"id":"p1","details":{"active":true,"count":3,"memo":null,"volatile":"runtime","locale":"en"},"lines":[{"sku":"A","quantity":2,"label":"one"},{"sku":"B","quantity":1,"label":"two"}],"extra":true}""";
+            const string wrongScalar = """{"id":"p1","details":{"active":true,"count":4,"memo":null,"volatile":"runtime","locale":"en"},"lines":[{"sku":"A","quantity":2},{"sku":"B","quantity":1}],"extra":true}""";
+            const string wrongNull = """{"id":"p1","details":{"active":true,"count":3,"memo":"not-null","volatile":"runtime","locale":"en"},"lines":[{"sku":"A","quantity":2},{"sku":"B","quantity":1}]}""";
+            const string missingNull = """{"id":"p1","details":{"active":true,"count":3,"volatile":"runtime","locale":"en"},"lines":[{"sku":"A","quantity":2},{"sku":"B","quantity":1}],"extra":true}""";
+            const string wrongArrayItem = """{"id":"p1","details":{"active":true,"count":3,"memo":null,"volatile":"runtime"},"lines":[{"sku":"X","quantity":2},{"sku":"B","quantity":1}]}""";
+            const string extraArrayElement = """{"id":"p1","details":{"active":true,"count":3,"memo":null,"volatile":"runtime"},"lines":[{"sku":"A","quantity":2},{"sku":"B","quantity":1},{"sku":"C","quantity":5}]}""";
+
+            var client = tester.HttpMock("mockhost");
+            var request = await client.Request(HttpMethod.Post, "/partial/request")
+                .WithJsonBodyPartial(pattern, "details.volatile")
+                .Respond.WithAsync(HttpStatusCode.OK);
+
+            using var httpClient = ((IHttpClientSource)tester).CreateHttpClient("mockhost");
+            using var validRequest = await httpClient.PostAsync("/partial/request", new StringContent(valid, System.Text.Encoding.UTF8, "application/json"));
+            using var wrongScalarRequest = await httpClient.PostAsync("/partial/request", new StringContent(wrongScalar, System.Text.Encoding.UTF8, "application/json"));
+            using var wrongNullRequest = await httpClient.PostAsync("/partial/request", new StringContent(wrongNull, System.Text.Encoding.UTF8, "application/json"));
+            using var missingNullRequest = await httpClient.PostAsync("/partial/request", new StringContent(missingNull, System.Text.Encoding.UTF8, "application/json"));
+            using var wrongArrayItemRequest = await httpClient.PostAsync("/partial/request", new StringContent(wrongArrayItem, System.Text.Encoding.UTF8, "application/json"));
+            using var extraArrayElementRequest = await httpClient.PostAsync("/partial/request", new StringContent(extraArrayElement, System.Text.Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.OK, validRequest.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, wrongScalarRequest.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, wrongNullRequest.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, missingNullRequest.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, wrongArrayItemRequest.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, extraArrayElementRequest.StatusCode);
+            await request.VerifyAsync();
+
+            var scenario = await client.ScenarioAsync("partial-transition", s =>
+                s.Request(HttpMethod.Post, "/partial/scenario").WithJsonBodyPartial(pattern, "details.volatile")
+                    .From(HttpMockState.Initial).To("matched").Respond.With(HttpStatusCode.OK));
+            using var wrongScenarioRequest = await httpClient.PostAsync("/partial/scenario", new StringContent(wrongScalar, System.Text.Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.NotFound, wrongScenarioRequest.StatusCode);
+            Assert.Equal(HttpMockState.Initial, await scenario.GetStateAsync());
+            using var validScenarioRequest = await httpClient.PostAsync("/partial/scenario", new StringContent(valid, System.Text.Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.OK, validScenarioRequest.StatusCode);
+            Assert.Equal(HttpMockState.Named("matched"), await scenario.GetStateAsync());
         }
     }
 }

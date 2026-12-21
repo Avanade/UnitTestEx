@@ -3,6 +3,7 @@
 using Moq;
 using Moq.Protected;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Net;
@@ -28,6 +29,7 @@ namespace UnitTestEx.Mocking
         private object? _content;
         private string? _mediaType;
         private string[] _pathsToIgnore = [];
+        private bool _partialJson;
         private bool _traceRequestComparisons = false;
 
         /// <summary>
@@ -85,9 +87,38 @@ namespace UnitTestEx.Mocking
         internal MockHttpClientScenarioGate? ScenarioGate { get; set; }
 
         /// <summary>
-        /// Gets the normalized key representing the effective request matcher; two requests with the same key are indistinguishable (used for scenario ambiguity validation).
+        /// Indicates whether the specified <paramref name="other"/> request has an equivalent effective matcher, accounting for JSON options and ignored paths.
         /// </summary>
-        internal string RuleKey => $"{_method.Method} {_requestUri} any={_anyContent} media={_mediaType} content={ContentToString()} ignore={string.Join(",", _pathsToIgnore)}";
+        internal bool HasSameMatcher(MockHttpClientRequest other)
+        {
+            if (_method != other._method || !string.Equals(_requestUri, other._requestUri, StringComparison.Ordinal) || _anyContent != other._anyContent
+                || !string.Equals(_mediaType, other._mediaType, StringComparison.InvariantCultureIgnoreCase))
+                return false;
+
+            if (_anyContent || _mediaType is null)
+                return true;
+
+            if (!TesterBase.JsonMediaTypeNames.Contains(_mediaType.ToLowerInvariant()))
+                return string.Equals(ContentToString(), other.ContentToString(), StringComparison.Ordinal);
+
+            var options = JsonComparerOptions.Clone();
+            options.JsonSerializer ??= JsonSerializer;
+            var pathComparer = options.PathComparer;
+            if (!new HashSet<string>(_pathsToIgnore, pathComparer).SetEquals(other._pathsToIgnore))
+                return false;
+
+            var left = GetJsonPattern();
+            var right = other.GetJsonPattern();
+            if (_partialJson)
+                return JsonElementPartialComparer.Matches(left, right, _pathsToIgnore) && JsonElementPartialComparer.Matches(right, left, _pathsToIgnore);
+
+            return new JsonElementComparer(options).Compare(left, right, _pathsToIgnore).AreEqual;
+        }
+
+        /// <summary>
+        /// Gets the configured JSON request pattern as text.
+        /// </summary>
+        private string GetJsonPattern() => _content is string content ? content : JsonSerializer.Serialize(_content);
 
         /// <summary>
         /// Mocks the response for rule.
@@ -214,7 +245,10 @@ namespace UnitTestEx.Mocking
             {
                 try
                 {
-                    var content = _content is string cstring ? cstring : JsonSerializer.Serialize(_content);
+                    var content = GetJsonPattern();
+                    if (_partialJson)
+                        return JsonElementPartialComparer.Matches(content, body, _pathsToIgnore);
+
                     var options = JsonComparerOptions.Clone();
                     options.JsonSerializer ??= JsonSerializer;
                     var jcr = new JsonElementComparer(options).Compare(content, body, _pathsToIgnore);
@@ -280,6 +314,7 @@ namespace UnitTestEx.Mocking
             _content = null;
             _mediaType = null;
             _pathsToIgnore = [];
+            _partialJson = false;
             _traceRequestComparisons = false;
 
             Rule.Reset();
@@ -368,6 +403,48 @@ namespace UnitTestEx.Mocking
                 _content = json;
                 _mediaType = MediaTypeNames.Application.Json;
                 _pathsToIgnore = pathsToIgnore;
+                return new MockHttpClientRequestBody(Rule);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException($"JSON is not considered valid: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Provides the expected request body as a partial JSON pattern; unlisted object properties and trailing array elements are permitted.
+        /// </summary>
+        /// <typeparam name="T">The value <see cref="Type"/>.</typeparam>
+        /// <param name="value">The value that will be converted to JSON.</param>
+        /// <param name="pathsToIgnore">The paths to remove from the pattern before matching.</param>
+        /// <returns>The resulting <see cref="MockHttpClientRequestBody"/> to <see cref="MockHttpClientRequestBody.Respond"/> accordingly.</returns>
+        public MockHttpClientRequestBody WithJsonBodyPartial<T>(T value, params string[] pathsToIgnore)
+        {
+            Reset();
+            _content = value;
+            _mediaType = MediaTypeNames.Application.Json;
+            _pathsToIgnore = pathsToIgnore ?? [];
+            _partialJson = true;
+            return new MockHttpClientRequestBody(Rule);
+        }
+
+        /// <summary>
+        /// Provides the expected request body as a partial JSON pattern; unlisted object properties and trailing array elements are permitted.
+        /// </summary>
+        /// <param name="json">The JSON pattern.</param>
+        /// <param name="pathsToIgnore">The paths to remove from the pattern before matching.</param>
+        /// <returns>The resulting <see cref="MockHttpClientRequestBody"/> to <see cref="MockHttpClientRequestBody.Respond"/> accordingly.</returns>
+        public MockHttpClientRequestBody WithJsonBodyPartial([StringSyntax(StringSyntaxAttribute.Json)] string json, params string[] pathsToIgnore)
+        {
+            Reset();
+
+            try
+            {
+                _ = JsonSerializer.Deserialize(json);
+                _content = json;
+                _mediaType = MediaTypeNames.Application.Json;
+                _pathsToIgnore = pathsToIgnore ?? [];
+                _partialJson = true;
                 return new MockHttpClientRequestBody(Rule);
             }
             catch (Exception ex)
@@ -485,6 +562,12 @@ namespace UnitTestEx.Mocking
 
         /// <inheritdoc/>
         IHttpMockRequestBody IHttpMockRequest.WithJsonBody(string json, params string[] pathsToIgnore) => WithJsonBody(json, pathsToIgnore);
+
+        /// <inheritdoc/>
+        IHttpMockRequestBody IHttpMockRequest.WithJsonBodyPartial<T>(T value, params string[] pathsToIgnore) => WithJsonBodyPartial(value, pathsToIgnore);
+
+        /// <inheritdoc/>
+        IHttpMockRequestBody IHttpMockRequest.WithJsonBodyPartial(string json, params string[] pathsToIgnore) => WithJsonBodyPartial(json, pathsToIgnore);
 
         /// <inheritdoc/>
         Task IHttpMockedRequest.VerifyAsync(CancellationToken cancellationToken)

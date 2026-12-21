@@ -5,8 +5,9 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Net.Mime;
 using System.Reflection;
+using UnitTestEx.Mocking;
 
-namespace UnitTestEx.Mocking
+namespace UnitTestEx
 {
     /// <summary>
     /// Represents a single request/response transition within a stateful <see cref="IHttpMockScenario"/>: the request to match, the source state(s) it is valid in, the state to move to, and the response.
@@ -70,6 +71,25 @@ namespace UnitTestEx.Mocking
         /// <param name="pathsToIgnore">The paths to ignore from the comparison.</param>
         /// <returns>The <see cref="IHttpMockScenarioTransition"/> to support fluent-style method-chaining.</returns>
         IHttpMockScenarioTransition WithJsonBody<T>(T value, params string[] pathsToIgnore);
+
+        /// <summary>
+        /// Indicates that the request body must contain the specified JSON values while permitting additional object properties and trailing array elements.
+        /// </summary>
+        /// <param name="json">The JSON body pattern.</param>
+        /// <param name="pathsToIgnore">The paths to remove from the pattern before matching.</param>
+        /// <returns>The <see cref="IHttpMockScenarioTransition"/> to support fluent-style method-chaining.</returns>
+        /// <remarks>The built-in HTTP mock tiers support this explicitly partial comparison; values including <c>null</c> still must match. Other implementations may not support it.</remarks>
+        IHttpMockScenarioTransition WithJsonBodyPartial([StringSyntax(StringSyntaxAttribute.Json)] string json, params string[] pathsToIgnore) => throw new NotSupportedException("This IHttpMockScenarioTransition implementation does not support partial JSON matching.");
+
+        /// <summary>
+        /// Indicates that the request body must contain the JSON serialized values of the specified <paramref name="value"/> while permitting additional object properties and trailing array elements.
+        /// </summary>
+        /// <typeparam name="T">The value <see cref="Type"/>.</typeparam>
+        /// <param name="value">The value to serialize as the JSON body pattern.</param>
+        /// <param name="pathsToIgnore">The paths to remove from the pattern before matching.</param>
+        /// <returns>The <see cref="IHttpMockScenarioTransition"/> to support fluent-style method-chaining.</returns>
+        /// <remarks>The built-in HTTP mock tiers support this explicitly partial comparison; values including <c>null</c> still must match. Other implementations may not support it.</remarks>
+        IHttpMockScenarioTransition WithJsonBodyPartial<T>(T value, params string[] pathsToIgnore) => throw new NotSupportedException("This IHttpMockScenarioTransition implementation does not support partial JSON matching.");
 
         /// <summary>
         /// Sets the source state(s) in which the transition's request is matched; replaces any previously specified source states.

@@ -2,7 +2,7 @@
 
 using System;
 
-namespace UnitTestEx.Mocking
+namespace UnitTestEx
 {
     /// <summary>
     /// Represents the state of a stateful <see cref="IHttpMockScenario"/>; either the <see cref="Initial"/> (start) state, or a named state.

@@ -3,8 +3,9 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using UnitTestEx.Mocking;
 
-namespace UnitTestEx.Mocking
+namespace UnitTestEx
 {
     /// <summary>
     /// Represents an applied, stateful HTTP mock scenario (see <see cref="IHttpMockClient.ScenarioAsync(string, Action{IHttpMockScenarioBuilder}, CancellationToken)"/>) - e.g. a payment that is

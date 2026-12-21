@@ -104,7 +104,7 @@ tester.Http("api")
 await stub.VerifyAsync();
 ```
 
-The fluent configuration API is intentionally near-identical to Tier 1's `MockHttpClientFactory` above (both implement the shared [`IHttpMockClient`](../src/UnitTestEx/Mocking/IHttpMockClient.cs)/`IHttpMockRequest`/`IHttpMockResponse` interfaces) - a helper method written once against these interfaces can configure request/response stubbing identically regardless of which tier it's handed. The main differences are that the terminal `With*` methods here are asynchronous (`AspireHttpMockClient` performs a real HTTP call to the WireMock.Net server's admin API to register each mapping) and must be awaited, and the underlying JSON comparison/sequence-exhaustion semantics are WireMock.Net's own (not identical to Tier 1's) - unless you use `WithJsonBodyUsingUnitTestExComparer` instead of `WithJsonBody`. As with Tier 1, `Request`'s `requestUri` does not need a leading `/` - one is added automatically where absent, since WireMock.Net's admin API rejects a path that doesn't start with one:
+The fluent configuration API is intentionally near-identical to Tier 1's `MockHttpClientFactory` above (both implement the shared [`IHttpMockClient`](../src/UnitTestEx/Mocking/IHttpMockClient.cs)/`IHttpMockRequest`/`IHttpMockResponse` interfaces) - a helper method written once against these interfaces can configure request/response stubbing identically regardless of which tier it's handed. The main differences are that the terminal `With*` methods here are asynchronous (`AspireHttpMockClient` performs a real HTTP call to the WireMock.Net server's admin API to register each mapping) and must be awaited, and the default `WithJsonBody` comparison semantics remain tier-specific. Use `WithJsonBodyPartial` for an explicit subset match with shared semantics: unlisted object properties and trailing array elements are allowed, while listed values (including `null`) must match; optional `pathsToIgnore` are removed from the pattern. Use `WithJsonBodyUsingUnitTestExComparer` when Tier 1's semantic JSON comparison is required and the server has registered its custom matcher. As with Tier 1, `Request`'s `requestUri` does not need a leading `/` - one is added automatically where absent, since WireMock.Net's admin API rejects a path that doesn't start with one:
 
 ``` csharp
 var stub = await tester.HttpMock("erp")
@@ -122,8 +122,6 @@ The same shared interface also brings across Tier 1's [YAML/JSON configuration](
 Use `ScenarioAsync` when a provider's response depends on prior calls, such as authorizing and then capturing or voiding a payment. Include a correlation identifier in the scenario name for state isolation and in the request matchers so overlapping scenarios can distinguish their traffic:
 
 ```csharp
-using UnitTestEx.Mocking;
-
 var reference = "order-123";
 var authorizationId = "auth-123";
 var payment = await tester.HttpMock("erp").ScenarioAsync($"payment-{authorizationId}", s =>
@@ -148,6 +146,8 @@ tester.Http("erp").Run(HttpMethod.Post, $"api/payments/authorizations/{authoriza
 await payment.WaitForStateAsync("captured", TimeSpan.FromSeconds(30));
 await payment.Transition("capture").VerifyAsync();
 ```
+
+`HttpMockState` and the shared scenario contracts are in the root `UnitTestEx` namespace, so scenario consumers do not need to import `UnitTestEx.Mocking` (which also contains a separate `MockHttpClientFactory` type). The same `WithJsonBodyPartial(jsonOrValue, pathsToIgnore)` matcher is available on regular requests and scenario transitions in both tiers.
 
 This example drives the mock directly to show the state changes. In an application test, exercise the application resource and verify the mock after it calls the provider.
 

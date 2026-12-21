@@ -53,7 +53,7 @@ namespace UnitTestEx.Aspire.HttpMock
         /// <summary>
         /// Gets the tier-neutral descriptor used for validation; the rule key is the serialized WireMock.Net request matcher.
         /// </summary>
-        internal HttpMockScenarioTransitionDescriptor Descriptor => new(Name, JsonSerializer.Serialize(_request.Rule), Name is null ? $"'{_display}'" : $"'{Name}' ({_display})", _from, _to);
+        internal HttpMockScenarioTransitionDescriptor Descriptor => new(Name, _request, matcher => matcher is AspireHttpMockRequest other && _request.HasSameMatcher(other), Name is null ? $"'{_display}'" : $"'{Name}' ({_display})", _from, _to);
 
         /// <summary>
         /// Gets the <see cref="AspireHttpMockResponseSequenceItem"/> to (synchronously) configure the transition's response.
@@ -142,6 +142,23 @@ namespace UnitTestEx.Aspire.HttpMock
         public AspireHttpMockScenarioTransition WithJsonBody<T>(T value, params string[] pathsToIgnore) => Configure(() => _request.WithJsonBody(value, pathsToIgnore));
 
         /// <summary>
+        /// Indicates that the request body must contain the specified JSON values while permitting additional object properties and trailing array elements.
+        /// </summary>
+        /// <param name="json">The JSON body pattern.</param>
+        /// <param name="pathsToIgnore">The simple property paths to remove from the pattern before matching.</param>
+        /// <returns>The <see cref="AspireHttpMockScenarioTransition"/> to support fluent-style method-chaining.</returns>
+        public AspireHttpMockScenarioTransition WithJsonBodyPartial([StringSyntax(StringSyntaxAttribute.Json)] string json, params string[] pathsToIgnore) => Configure(() => _request.WithJsonBodyPartial(json, pathsToIgnore));
+
+        /// <summary>
+        /// Indicates that the request body must contain the JSON serialized values of the specified <paramref name="value"/> while permitting additional object properties and trailing array elements.
+        /// </summary>
+        /// <typeparam name="T">The value <see cref="Type"/>.</typeparam>
+        /// <param name="value">The value to serialize as the JSON body pattern.</param>
+        /// <param name="pathsToIgnore">The simple property paths to remove from the pattern before matching.</param>
+        /// <returns>The <see cref="AspireHttpMockScenarioTransition"/> to support fluent-style method-chaining.</returns>
+        public AspireHttpMockScenarioTransition WithJsonBodyPartial<T>(T value, params string[] pathsToIgnore) => Configure(() => _request.WithJsonBodyPartial(value, pathsToIgnore));
+
+        /// <summary>
         /// Indicates that the request body must match the specified <paramref name="json"/> using UnitTestEx's own <see cref="Json.JsonElementComparer"/> (see <see cref="AspireHttpMockRequest.WithJsonBodyUsingUnitTestExComparer(string, string[])"/>).
         /// </summary>
         /// <param name="json">The JSON body to match.</param>
@@ -225,6 +242,12 @@ namespace UnitTestEx.Aspire.HttpMock
 
         /// <inheritdoc/>
         IHttpMockScenarioTransition IHttpMockScenarioTransition.WithJsonBody<T>(T value, params string[] pathsToIgnore) => WithJsonBody(value, pathsToIgnore);
+
+        /// <inheritdoc/>
+        IHttpMockScenarioTransition IHttpMockScenarioTransition.WithJsonBodyPartial(string json, params string[] pathsToIgnore) => WithJsonBodyPartial(json, pathsToIgnore);
+
+        /// <inheritdoc/>
+        IHttpMockScenarioTransition IHttpMockScenarioTransition.WithJsonBodyPartial<T>(T value, params string[] pathsToIgnore) => WithJsonBodyPartial(value, pathsToIgnore);
 
         /// <inheritdoc/>
         IHttpMockScenarioTransition IHttpMockScenarioTransition.From(params HttpMockState[] states) => From(states);
