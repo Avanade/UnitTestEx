@@ -86,8 +86,7 @@ _(none)_ / `WithNoBody()` | No body: absent or zero-length. In-process (Tier 1),
 `WithJsonBody(json \| value, pathsToIgnore)` | Semantically equal JSON (via `JsonElementComparer`), ignoring the specified paths.
 `WithJsonBodyPartial(json \| value, pathsToIgnore)` | Partial JSON match: unlisted object properties and trailing array elements are allowed; listed values (including `null`) must match. Ignored paths are removed from the pattern.
 `WithJsonResourceBody(resourceName, ...)` | As `WithJsonBody`, with the JSON loaded from an embedded resource.
-
-`WithJsonBody` retains its existing tier-specific behavior: Tier 1 uses `JsonElementComparer` and preserves exact property correspondence apart from ignored paths, while Aspire uses WireMock.Net's exact `JsonMatcher` unless paths are ignored, in which case it uses `JsonPartialMatcher`. Prefer `WithJsonBodyPartial` when a shared definition should allow extra properties on both tiers. It supports simple dot-separated ignored property paths, including on scenario transitions.
+`WithJsonBody` retains its existing tier-specific behavior: Tier 1 uses `JsonElementComparer` and preserves exact property correspondence apart from ignored paths, while Aspire uses WireMock.Net's exact `JsonMatcher` unless paths are ignored, in which case it uses `JsonPartialMatcher`. Prefer `WithJsonBodyPartial` when a shared definition should allow extra properties on both tiers. It supports simple dot-separated ignored property paths, including on scenario transitions; a path traversing an array is applied to matching properties in every array element.
 
 ``` csharp
 mc.Request(HttpMethod.Post, "products/xyz").WithAnyBody().Respond.With(HttpStatusCode.Accepted);

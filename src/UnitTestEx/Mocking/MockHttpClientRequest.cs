@@ -93,7 +93,8 @@ namespace UnitTestEx.Mocking
         internal bool HasSameMatcher(MockHttpClientRequest other)
         {
             if (_method != other._method || !string.Equals(_requestUri, other._requestUri, StringComparison.Ordinal) || _anyContent != other._anyContent
-                || !string.Equals(_mediaType, other._mediaType, StringComparison.InvariantCultureIgnoreCase) || !new HashSet<(string, string)>(_query).SetEquals(other._query))
+                || !string.Equals(_mediaType, other._mediaType, StringComparison.InvariantCultureIgnoreCase) || _partialJson != other._partialJson
+                || !new HashSet<(string, string)>(_query).SetEquals(other._query))
                 return false;
 
             if (_anyContent || _mediaType is null)

@@ -169,6 +169,15 @@ namespace UnitTestEx.Aspire.Xunit.Test
             var stalled = await Assert.ThrowsAsync<MockHttpClientException>(() => scenario.WaitForStateAsync("active", timeout).WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.Equal(error.Message, stalled.Message);
 
+            admin.Setup(a => a.GetRequestsAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("Journal unavailable"));
+            var pendingScenarios = new TaskCompletionSource<System.Collections.Generic.IList<ScenarioStateModel>>();
+            admin.Setup(a => a.GetScenariosAsync(It.IsAny<CancellationToken>())).Returns(pendingScenarios.Task);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var stateLookup = await Assert.ThrowsAsync<MockHttpClientException>(() => scenario.WaitForStateAsync("active", timeout).WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Contains("last observed state was <not observed>", stateLookup.Message);
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3));
+            admin.Setup(a => a.GetScenariosAsync(It.IsAny<CancellationToken>())).ReturnsAsync([new ScenarioStateModel { Name = "provider" }]);
+
             using var cancellation = new CancellationTokenSource();
             admin.Setup(a => a.GetRequestsAsync(It.IsAny<CancellationToken>())).Returns(() =>
             {
@@ -335,6 +344,15 @@ namespace UnitTestEx.Aspire.Xunit.Test
             Assert.Equal(HttpStatusCode.NotFound, wrongArrayItemRequest.StatusCode);
             Assert.Equal(HttpStatusCode.OK, extraArrayElementRequest.StatusCode);
             await request.VerifyAsync();
+
+            var arrayPathRequest = await client.Request(HttpMethod.Post, "/partial/array-path")
+                .WithJsonBodyPartial("""{"lines":[{"sku":"A","quantity":1}]}""", "lines.quantity")
+                .Respond.WithAsync(HttpStatusCode.OK);
+            using var ignoredArrayPropertyRequest = await httpClient.PostAsync("/partial/array-path", new StringContent("""{"lines":[{"sku":"A","quantity":9}]}""", System.Text.Encoding.UTF8, "application/json"));
+            using var differentArrayItemRequest = await httpClient.PostAsync("/partial/array-path", new StringContent("""{"lines":[{"sku":"B","quantity":9}]}""", System.Text.Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.OK, ignoredArrayPropertyRequest.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, differentArrayItemRequest.StatusCode);
+            await arrayPathRequest.VerifyAsync();
 
             var scenario = await client.ScenarioAsync("partial-transition", s =>
                 s.Request(HttpMethod.Post, "/partial/scenario").WithJsonBodyPartial(pattern, "details.volatile")

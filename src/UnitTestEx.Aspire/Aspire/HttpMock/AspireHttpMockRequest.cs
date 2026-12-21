@@ -324,17 +324,34 @@ namespace UnitTestEx.Aspire.HttpMock
             if (segments.Length == 0)
                 return;
 
-            var current = node;
-            for (var i = 0; i < segments.Length - 1; i++)
-            {
-                if (current is not JsonObject obj || !obj.TryGetPropertyValue(segments[i], out var next) || next is null)
-                    return;
+            RemovePath(node, segments, 0);
+        }
 
-                current = next;
+        /// <summary>
+        /// Removes a property path from <paramref name="node"/>, applying the same remaining path to every object in an array.
+        /// </summary>
+        private static void RemovePath(JsonNode node, string[] segments, int index)
+        {
+            if (node is JsonArray array)
+            {
+                foreach (var item in array)
+                    if (item is not null)
+                        RemovePath(item, segments, index);
+
+                return;
             }
 
-            if (current is JsonObject parent)
-                parent.Remove(segments[^1]);
+            if (node is not JsonObject obj)
+                return;
+
+            if (index == segments.Length - 1)
+            {
+                obj.Remove(segments[index]);
+                return;
+            }
+
+            if (obj.TryGetPropertyValue(segments[index], out var next) && next is not null)
+                RemovePath(next, segments, index + 1);
         }
 
         /// <summary>

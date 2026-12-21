@@ -101,7 +101,8 @@ namespace UnitTestEx.Mocking
             {
                 while (true)
                 {
-                    last = await getState(cts.Token).ConfigureAwait(false);
+                    last = await getState(cts.Token).WaitAsync(cts.Token).ConfigureAwait(false);
+                    cts.Token.ThrowIfCancellationRequested();
                     if (last == state)
                         return;
 

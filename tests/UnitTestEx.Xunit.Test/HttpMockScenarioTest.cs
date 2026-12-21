@@ -115,6 +115,10 @@ namespace UnitTestEx.Xunit.Test
             await payment.WaitForStateAsync("authorized", TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(25));
             await background;
 
+            using var cancellation = new System.Threading.CancellationTokenSource();
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => payment.WaitForStateAsync("authorized", TimeSpan.FromSeconds(1), cancellationToken: cancellation.Token));
+
             var ex = await Assert.ThrowsAsync<MockHttpClientException>(() => payment.WaitForStateAsync("captured", TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(25)));
             Assert.Contains("Scenario 'payment-p2' did not reach state 'captured'", ex.Message);
             Assert.Contains("the last observed state was 'authorized'", ex.Message);
@@ -266,6 +270,19 @@ namespace UnitTestEx.Xunit.Test
             Assert.Equal(HttpMockState.Initial, await scenario.GetStateAsync());
             Assert.Equal(HttpStatusCode.OK, (await hc.PostAsync("partial/scenario", new StringContent(valid, System.Text.Encoding.UTF8, "application/json"))).StatusCode);
             Assert.Equal(HttpMockState.Named("matched"), await scenario.GetStateAsync());
+
+            var arrayPathRequest = await client.Request(HttpMethod.Post, "partial/array-path")
+                .WithJsonBodyPartial("""{"lines":[{"sku":"A","quantity":1}]}""", "lines.quantity")
+                .Respond.WithAsync(HttpStatusCode.OK);
+            Assert.Equal(HttpStatusCode.OK, (await hc.PostAsync("partial/array-path", new StringContent("""{"lines":[{"sku":"A","quantity":9}]}""", System.Text.Encoding.UTF8, "application/json"))).StatusCode);
+            await Assert.ThrowsAsync<MockHttpClientException>(() => hc.PostAsync("partial/array-path", new StringContent("""{"lines":[{"sku":"B","quantity":9}]}""", System.Text.Encoding.UTF8, "application/json")));
+            await arrayPathRequest.VerifyAsync();
+
+            await client.ScenarioAsync("different-json-matchers", s =>
+            {
+                s.Request(HttpMethod.Post, "different-matchers").WithJsonBody("""{"id":1}""").From(HttpMockState.Initial).To("strict");
+                s.Request(HttpMethod.Post, "different-matchers").WithJsonBodyPartial("""{"id":1}""").From(HttpMockState.Initial).To("partial");
+            });
         }
 
         private sealed class NeverCompletingMockedRequest : IHttpMockedRequest
