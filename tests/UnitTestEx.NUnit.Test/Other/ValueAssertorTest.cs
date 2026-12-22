@@ -1,6 +1,9 @@
 using NUnit.Framework;
 using NUnit.Framework.Internal;
 using System;
+using System.Net;
+using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using UnitTestEx.Assertors;
 using UnitTestEx.Json;
@@ -10,6 +13,48 @@ namespace UnitTestEx.NUnit.Test.Other
     [TestFixture]
     public class ValueAssertorTest
     {
+        [Test]
+        public void RequiredValue_ReturnsNonDefaultValue()
+        {
+            using var test = GenericTester.Create();
+            Assert.That(new ValueAssertor<string>(test, "value", null, null).RequiredValue, Is.EqualTo("value"));
+            Assert.That(new ValueAssertor<int>(test, 1, null, null).RequiredValue, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void RequiredValue_RejectsDefaultValue()
+        {
+            using var test = GenericTester.Create();
+            Failure(() => _ = new ValueAssertor<int>(test, 0, null, null).RequiredValue);
+            Failure(() => _ = new ValueAssertor<string>(test, null!, null, null).RequiredValue);
+        }
+
+        [Test]
+        public void RequiredValue_AssertsSuccessBeforeCheckingValue()
+        {
+            using var test = GenericTester.Create();
+            var failure = Failure(() => _ = new ValueAssertor<string>(test, null!, null, new InvalidOperationException("execution failed")).RequiredValue);
+            Assert.That(failure.Message, Does.Contain("execution failed"));
+        }
+
+        [Test]
+        public void HttpResponseRequiredValue_ReturnsNonDefaultValue()
+        {
+            using var test = GenericTester.Create();
+            using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("42", Encoding.UTF8, "application/json") };
+
+            Assert.That(new HttpResponseMessageAssertor<int>(test, null, response).RequiredValue, Is.EqualTo(42));
+        }
+
+        [Test]
+        public void HttpResponseRequiredValue_RejectsDefaultValue()
+        {
+            using var test = GenericTester.Create();
+            using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("0", Encoding.UTF8, "application/json") };
+
+            Failure(() => _ = new HttpResponseMessageAssertor<int>(test, null, response).RequiredValue);
+        }
+
         [Test]
         public void AssertJson_UsesStructuralComparison()
         {

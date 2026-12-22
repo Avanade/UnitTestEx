@@ -27,6 +27,22 @@ namespace UnitTestEx.Assertors
         public TValue Value { get; } = value;
 
         /// <summary>
+        /// Gets the resulting value, asserting that it is not the default value for <typeparamref name="TValue"/>.
+        /// </summary>
+        [NotNull]
+        public TValue RequiredValue
+        {
+            get
+            {
+                AssertSuccess();
+                if (EqualityComparer<TValue>.Default.Equals(Value, default!))
+                    Implementor.AssertFail($"Expected a non-default value; however, the value was default for '{typeof(TValue).Name}'.");
+
+                return Value!;
+            }
+        }
+
+        /// <summary>
         /// Gets the result.
         /// </summary>
         [Obsolete("The Result is being renamed to Value as this name is more obvious.")]
