@@ -2,6 +2,9 @@
 
 Represents the **NuGet** versions.
 
+## v7.2.1
+- *Security:* Updated `YamlDotNet` from 18.1.1 to 18.1.2, the first version patched for [GHSA-r5w3-c3gf-w53h (CVE-2026-142212)](https://github.com/advisories/GHSA-r5w3-c3gf-w53h).
+
 ## v7.2.0
 - *Enhancement:* Added stateful `HttpMock` scenarios to both `MockHttpClient` and `AspireHttpMockClient`, including named transitions, multiple source states, state reads/waits, explicit reset, and per-transition verification. The shared `IHttpMockClient` contract is implemented by both tiers.
 - *Enhancement:* Added public Aspire `ApplyMappingAsync` for verifiable raw WireMock.Net mappings, request-journal helpers (`ReceivedAsync` and `AssertNoUnmatchedRequestsAsync`), and `VerifyEventuallyAsync` for asynchronous request verification.
