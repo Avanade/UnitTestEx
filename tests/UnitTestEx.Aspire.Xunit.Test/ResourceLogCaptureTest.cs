@@ -31,7 +31,7 @@ public sealed class ResourceLogCaptureTest(ITestOutputHelper output) : UnitTestB
         var source = tester.Http("late-log").HttpClientSource;
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         string?[]? entries = null;
-        Task<Exception?> read = Task.Run(() =>
+        Task<Exception> read = Task.Run(() =>
         {
             started.SetResult();
             return Record.Exception(() => entries = source.GetRequestLogMessages("request")?.ToArray());
