@@ -4,6 +4,7 @@ Represents the **NuGet** versions.
 
 ## v7.2.1
 - *Security:* Updated `YamlDotNet` from 18.1.1 to 18.1.2, the first version patched for [GHSA-r5w3-c3gf-w53h (CVE-2026-142212)](https://github.com/advisories/GHSA-r5w3-c3gf-w53h).
+- *Build:* The Durable Functions samples now use the shared runtime's `System.Text.Json` on .NET 10 and 11 instead of redundant package references. The patched package pin remains on .NET 8 and 9.
 
 ## v7.2.0
 - *Enhancement:* Added stateful `HttpMock` scenarios to both `MockHttpClient` and `AspireHttpMockClient`, including named transitions, multiple source states, state reads/waits, explicit reset, and per-transition verification. The shared `IHttpMockClient` contract is implemented by both tiers.
