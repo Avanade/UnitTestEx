@@ -3,6 +3,7 @@
 using Microsoft.Net.Http.Headers;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Http;
 using UnitTestEx.Abstractions;
 
@@ -54,6 +55,22 @@ namespace UnitTestEx.Assertors
                 }
 
                 return _value;
+            }
+        }
+
+        /// <summary>
+        /// Gets the response value, asserting that it is not the default value for <typeparamref name="TValue"/>.
+        /// </summary>
+        [NotNull]
+        public TValue RequiredValue
+        {
+            get
+            {
+                var value = Value;
+                if (EqualityComparer<TValue?>.Default.Equals(value, default))
+                    Implementor.AssertFail($"Expected a non-default value; however, the value was default for '{typeof(TValue).Name}'.");
+
+                return value!;
             }
         }
 
